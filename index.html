@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>작전 테스트 · 연천 전방 진지</title>
+<meta name="claude:search" content="툰셰이더 그래픽의 1인칭 슈팅(FPS) 브라우저 게임 플레이 테스트. 대한민국 특전사로서 아군 전차와 함께 89고지, 폐허 마을, 적 장갑차와 전차를 지나 147고지를 점령하는 4단계 작전을 수행한다. 에이펙스 레전드 스타일 HUD, 조준 보조, 수류탄, 그래픽 품질 설정이 있다.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14161a">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --red: #d93a2b; --ink: #f2efe8; --panel: rgba(16,18,22,.78); --line: rgba(255,255,255,.12); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0f12; color: var(--ink);
+    font-family: "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; user-select: none; }
+  #game canvas { position: fixed; inset: 0; width: 100% !important; height: 100% !important; display: block; }
+  .hidden { display: none !important; }
+  kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid rgba(255,255,255,.35); border-bottom-width: 3px; border-radius: 4px; font: 700 12px/18px system-ui, sans-serif; text-align: center; background: rgba(255,255,255,.08); }
+
+  /* ---------- screens ---------- */
+  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 20;
+    background: radial-gradient(ellipse at 30% 20%, rgba(80,40,30,.35), transparent 60%), linear-gradient(180deg, rgba(10,12,15,.55), rgba(10,12,15,.92)); }
+  .card { width: min(920px, 92vw); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--red); padding: 28px 32px; backdrop-filter: blur(6px); }
+  h1 { margin: 0; font-size: clamp(30px, 5vw, 52px); font-weight: 900; letter-spacing: -1px; line-height: 1.05; }
+  h1 small { display: block; font-size: 14px; letter-spacing: 4px; color: var(--red); font-weight: 800; margin-bottom: 6px; }
+  .sub { color: #b9b4a8; margin: 10px 0 20px; font-size: 15px; }
+  .cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 22px; }
+  .box { background: rgba(255,255,255,.04); border: 1px solid var(--line); padding: 14px 16px; }
+  .box h3 { margin: 0 0 10px; font-size: 13px; letter-spacing: 2px; color: #d7d1c4; }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13.5px; align-items: center; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; font-size: 14px; }
+  select, input[type=range] { accent-color: var(--red); }
+  select { background: #1d2026; color: var(--ink); border: 1px solid var(--line); padding: 4px 8px; font: inherit; }
+  .btn { margin-top: 20px; display: inline-flex; align-items: center; gap: 10px; background: var(--red); color: #fff; border: 0; padding: 14px 34px; font: 800 18px/1 inherit; letter-spacing: 1px; cursor: pointer;
+    clip-path: polygon(0 0, 100% 0, 100% 70%, 94% 100%, 0 100%); }
+  .btn:hover { filter: brightness(1.12); }
+  .btn.ghost { background: rgba(255,255,255,.12); }
+  .note { font-size: 12px; color: #a9a395; margin-top: 8px; }
+  #loading .bar { width: 100%; height: 6px; background: rgba(255,255,255,.1); margin-top: 18px; }
+  #loadBar { height: 100%; width: 0; background: var(--red); transition: width .2s; }
+  #endTitle { font-size: 56px; font-weight: 900; margin: 0 0 12px; }
+  #endTitle.win { color: #ffcf5a; } #endTitle.lose { color: var(--red); }
+  #endStats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  #endStats div { background: rgba(255,255,255,.05); border: 1px solid var(--line); padding: 12px; }
+  #endStats span { display: block; font-size: 12px; color: #aaa; } #endStats b { font-size: 26px; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #vignette { position: fixed; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(190,20,10,.75) 100%); }
+  #compass { position: absolute; top: 14px; left: 50%; width: 440px; margin-left: -220px; height: 34px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); }
+  #compassStrip { position: absolute; left: 220px; top: 0; height: 100%; }
+  .ctick { position: absolute; top: 6px; transform: translateX(-50%); font-size: 12px; color: rgba(255,255,255,.65); }
+  .ctick.big { font-size: 16px; color: #fff; top: 3px; }
+  #compassNum { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #ddd; }
+  #compassCaret { position: absolute; top: 36px; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--red); }
+  #objective { position: absolute; top: 18px; left: 22px; background: var(--panel); border-left: 3px solid #ffcf5a; padding: 8px 14px; font-size: 14px; }
+  #objective small { display: block; color: #ffcf5a; font-size: 11px; letter-spacing: 2px; }
+  #killfeed { position: absolute; top: 18px; right: 22px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+  .feedItem { background: var(--panel); padding: 5px 12px; font-size: 13px; transition: opacity .6s; }
+  .feedItem.out { opacity: 0; } .feedItem .me { color: #7fc4ff; } .feedItem .foe { color: #ff8a7a; } .feedItem .gun { color: #ccc; margin: 0 6px; } .feedItem i { color: #ffcf5a; font-style: normal; }
+  #cross { position: absolute; left: 50%; top: 50%; --s: 14px; transition: opacity .1s; }
+  #cross i { position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
+  #cross .t { width: 2px; height: 9px; left: -1px; top: calc(-1 * var(--s) - 9px); } #cross .b { width: 2px; height: 9px; left: -1px; top: var(--s); }
+  #cross .l { height: 2px; width: 9px; top: -1px; left: calc(-1 * var(--s) - 9px); } #cross .r { height: 2px; width: 9px; top: -1px; left: var(--s); }
+  #cross .d { width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px; opacity: 0; transition: opacity .08s; }
+  #hitmarker:before, #hitmarker:after { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 100%; margin-left: -1px; background: linear-gradient(#fff 0 35%, transparent 35% 65%, #fff 65%); transform: rotate(45deg); }
+  #hitmarker:after { transform: rotate(-45deg); }
+  #hitmarker.head:before, #hitmarker.head:after { background: linear-gradient(#ffcf5a 0 35%, transparent 35% 65%, #ffcf5a 65%); }
+  #hitmarker.kill:before, #hitmarker.kill:after { background: linear-gradient(var(--red) 0 38%, transparent 38% 62%, var(--red) 62%); width: 3px; }
+  #reddot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #ff2a1a; box-shadow: 0 0 6px 2px rgba(255,40,20,.8); opacity: 0; }
+  #dmgWrap { position: absolute; left: 50%; top: 50%; }
+  .dmgArc { position: absolute; left: -60px; top: -170px; width: 120px; height: 34px; transform-origin: 60px 170px;
+    background: radial-gradient(ellipse at 50% 100%, rgba(255,40,20,.9), transparent 70%); clip-path: ellipse(50% 60% at 50% 100%); }
+  #status { position: absolute; left: 22px; bottom: 22px; width: 300px; }
+  #status .name { font-size: 13px; color: #ddd; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+  #status .name .flag { width: 22px; height: 15px; background: #fff; display: inline-block; position: relative; }
+  #status .name .flag:after { content: ""; position: absolute; left: 7px; top: 3.5px; width: 8px; height: 8px; border-radius: 50%; background: linear-gradient(#cd2e3a 50%, #0047a0 50%); }
+  .hpBar { position: relative; height: 14px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); transform: skewX(-12deg); }
+  #hpGhost, #hpFill { position: absolute; left: 0; top: 0; bottom: 0; }
+  #hpGhost { background: #c9493d; } #hpFill { background: #f2efe8; transition: width .08s; } #hpFill.low { background: #ff6a55; }
+  .segs { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 2px), rgba(0,0,0,.55) calc(25% - 2px) 25%); }
+  #hpNum { position: absolute; right: 0; top: -22px; font-size: 18px; }
+  #weapon { position: absolute; right: 22px; bottom: 22px; text-align: right; background: linear-gradient(270deg, var(--panel), transparent); padding: 8px 14px 8px 60px; }
+  #wpnName { font-size: 13px; letter-spacing: 2px; color: #ccc; }
+  #ammo { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+  #mag { font-size: 46px; font-weight: 900; line-height: 1; } #mag.low { color: var(--red); } #reserve { font-size: 20px; color: #bbb; }
+  #gren { font-size: 14px; color: #ddd; } #gren:before { content: "◉ "; color: #8fae5a; }
+  #fireMode { font-size: 11px; color: #999; letter-spacing: 1px; }
+  #enemyBox { position: absolute; top: 74px; left: 22px; font-size: 13px; background: var(--panel); padding: 6px 12px; }
+  #enemyLeft { color: #ff8a7a; font-size: 18px; margin-left: 6px; }
+  #prompt { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font-size: 15px; }
+  #nadeWarn { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); color: #ffcf5a; font-size: 16px; display: none; animation: blink .4s infinite alternate; }
+  @keyframes blink { to { opacity: .3; } }
+  #objective.flash { animation: objf 1.2s; } @keyframes objf { 0%,40% { background: rgba(255,207,90,.35); } }
+  #objText { display: block; max-width: 360px; }
+  .feedItem .ally { color: #9fe07a; }
+  #tankWarn { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); color: #ff6a55; font-size: 18px; display: none; animation: blink .3s infinite alternate; background: rgba(0,0,0,.45); padding: 6px 14px; }
+  #banner { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -10px); text-align: center; opacity: 0; transition: opacity .3s, transform .3s; }
+  #banner.show { opacity: 1; transform: translate(-50%, 0); }
+  #banner b { display: block; font-size: 34px; font-weight: 900; color: #ffcf5a; letter-spacing: 1px; } #banner span { font-size: 16px; }
+  #toast { position: absolute; left: 50%; bottom: 160px; transform: translateX(-50%); background: rgba(60,120,40,.8); padding: 6px 16px; font-size: 14px; opacity: 0; transition: opacity .3s; } #toast.show { opacity: 1; }
+  #marker { position: absolute; transform: translate(-50%, -50%); display: none; text-align: center; }
+  #marker i { display: block; width: 16px; height: 16px; margin: 0 auto 2px; background: #ffcf5a; transform: rotate(45deg); box-shadow: 0 0 6px rgba(0,0,0,.7); border: 2px solid #3a2a00; }
+  #marker span { font-size: 12px; color: #ffcf5a; }
+  #boss { position: absolute; left: 50%; top: 66px; width: 360px; margin-left: -180px; display: none; text-align: center; font-size: 13px; }
+  .bossBar, .capBar { height: 10px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.3); margin-top: 3px; transform: skewX(-12deg); }
+  #bossFill { height: 100%; background: #d93a2b; transition: width .2s; } #boss.hit .bossBar { animation: bh .25s; } @keyframes bh { 50% { background: rgba(255,255,255,.6); } }
+  #capture { position: absolute; left: 50%; top: 40%; width: 320px; margin-left: -160px; display: none; text-align: center; font-size: 15px; }
+  #capFill { height: 100%; background: #5aa0ff; }
+  #slots { font-size: 11px; margin-top: 4px; } #slots span { padding: 1px 6px; margin-left: 4px; border: 1px solid rgba(255,255,255,.25); color: #aaa; } #slots span.on { color: #fff; border-color: #ffcf5a; }
+  #fps { position: absolute; right: 8px; top: 64px; font: 600 11px monospace; color: #9f9; }
+  #pauseHint { position: absolute; left: 22px; top: 112px; font-size: 11px; color: rgba(255,255,255,.55); }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } #compass { display: none; } }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div>
+  <div id="objective"><small id="objStep">작전 목표 1/4</small><span id="objText"></span></div>
+  <div id="enemyBox">남은 적<span id="enemyLeft"></span></div>
+  <div id="pauseHint"><kbd>Esc</kbd> 일시정지</div>
+  <div id="compass"><div id="compassStrip"></div></div><div id="compassCaret"></div><div id="compassNum">0°</div>
+  <div id="killfeed"></div>
+  <div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
+  <div id="hitmarker"></div>
+  <div id="reddot"></div>
+  <div id="dmgWrap"></div>
+  <div id="nadeWarn">⚠ 수류탄!</div>
+  <div id="tankWarn">⚠ 적 전차가 당신을 조준 중! 엄폐하라</div>
+  <div id="banner"></div><div id="toast"></div>
+  <div id="marker"><i></i><span id="markerDist"></span></div>
+  <div id="boss"><div id="bossName"></div><div class="bossBar"><div id="bossFill"></div></div></div>
+  <div id="capture"><div id="capText"></div><div class="capBar"><div id="capFill"></div></div></div>
+  <div id="prompt"></div>
+  <div id="status"><div class="name"><span class="flag"></span>대한민국 특전사</div><div class="hpBar"><div id="hpGhost"></div><div id="hpFill"></div><div class="segs"></div></div><div id="hpNum">100</div></div>
+  <div id="weapon"><div id="wpnName">M4A1</div><div id="ammo"><span id="mag">30</span><span id="reserve">150</span></div><div id="gren">× 2</div><div id="fireMode">AUTO</div><div id="slots"></div></div>
+  <div id="fps"></div>
+</div>
+
+<div id="loading" class="screen"><div class="card">
+  <h1><small>PLAY TEST · 1</small>연천 전방 진지</h1>
+  <div class="sub" id="loadMsg">군인, 총, 맵을 불러오는 중…</div>
+  <div class="bar"><div id="loadBar"></div></div>
+</div></div>
+
+<div id="menu" class="screen hidden"><div class="card">
+  <h1><small>PLAY TEST · 1</small>연천 전방 진지</h1>
+  <div class="sub">대한민국 특전사로서 아군 전차와 함께 북쪽으로 진격하세요. 89고지와 폐허 마을 → 적 장갑차 → 적 전차 → 147고지 점령까지 4단계 작전입니다. 화면의 ◆ 표시가 목표 위치예요. 죽으면 체크포인트에서 다시 시작할 수 있어요.</div>
+  <div class="cols">
+    <div class="box"><h3>조작법</h3><div class="keys">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>이동</span>
+      <span>마우스 / 터치패드</span><span>시점 (클릭하면 화면에 고정)</span>
+      <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span><span>키보드로 시점 돌리기 (마우스 없을 때)</span>
+      <span>왼쪽 클릭 / <kbd>F</kbd></span><span>사격</span>
+      <span>오른쪽 클릭 / <kbd>E</kbd></span><span>조준 (E는 켜고 끄기)</span>
+      <span><kbd>R</kbd></span><span>재장전</span>
+      <span><kbd>G</kbd></span><span>수류탄</span>
+      <span><kbd>1</kbd> <kbd>2</kbd> / <kbd>Q</kbd></span><span>소총 ↔ RPG 전환 (RPG는 보급 상자에서)</span>
+      <span><kbd>Shift</kbd></span><span>달리기</span>
+      <span><kbd>C</kbd> / <kbd>Ctrl</kbd></span><span>앉기</span>
+      <span><kbd>Space</kbd></span><span>점프</span>
+    </div></div>
+    <div class="box"><h3>설정</h3>
+      <div class="row">그래픽 품질 <select id="optQuality"><option value="low">저 (기본·크롬북)</option><option value="medium">중</option><option value="high">고</option></select></div>
+      <div class="note" id="qNote" style="display:none">품질은 새로고침 후 적용돼요. <button id="btnApply" class="btn ghost" style="margin:6px 0 0;padding:6px 14px;font-size:13px">지금 적용</button></div>
+      <div class="row">조준 보조 <input type="checkbox" id="optAssist"></div>
+      <div class="row">감도 <input type="range" id="optSens" min="0.3" max="2.5" step="0.05"></div>
+      <div class="row">소리 <input type="range" id="optVol" min="0" max="1" step="0.05"></div>
+      <div class="row">FPS 표시 <input type="checkbox" id="optFps"></div>
+      <div class="note">현재 품질: <b class="qualityTag"></b></div>
+    </div>
+  </div>
+  <button class="btn" id="btnStart">작전 시작 ▶</button>
+</div></div>
+
+<div id="pause" class="screen hidden"><div class="card">
+  <h1><small>PAUSED</small>일시정지</h1>
+  <div class="sub">설정은 시작 화면과 같아요. 화면을 클릭하면 시점이 다시 고정돼요.</div>
+  <button class="btn" id="btnResume">계속하기</button> <button class="btn ghost" id="btnRestart">처음부터</button>
+</div></div>
+
+<div id="end" class="screen hidden"><div class="card">
+  <div id="endTitle"></div><div id="endStats"></div>
+  <button class="btn" id="btnCheckpoint">체크포인트에서 계속</button> <button class="btn ghost" id="btnAgain">메인 메뉴</button>
+</div></div>
+
+<script>window.ASSET_URLS = {};</script>
+<script src="game.js"></script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/[?&]test/.test(location.search)) {
+    try { navigator.serviceWorker.register('sw.js').catch(function(){}); } catch (e) {}
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+// Loads soldier / rifles and builds ready-to-clone templates for each side.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+export const toonRamp = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([105, 105, 105, 255, 180, 180, 180, 255, 255, 255, 255, 255]), 3, 1);
+  t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
+})();
+export const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp, ...extra });
+
+// gun specs in the gun's own file units. grip = pistol grip, h = barrel height above grip (cm), muzzle = cm forward of grip
+const GUNS = {
+  m4: { file: 'm4.glb', scale: 100, grip: [-0.165, -0.03, 0], flip: false, h: 8.2, muzzle: 53, name: 'M4A1' },
+  ak: { file: 'ak.glb', scale: 1, grip: [19.2, 4.4, 0], flip: true, h: 6.6, muzzle: 64, name: 'AK-47' },
+};
+
+function drawTaegukgi() {
+  const c = document.createElement('canvas'); c.width = 360; c.height = 240; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 360, 240);
+  const cx = 180, cy = 120, r = 60, a = Math.atan2(2, 3);
+  g.save(); g.translate(cx, cy); g.rotate(a);
+  g.fillStyle = '#cd2e3a'; g.beginPath(); g.arc(0, 0, r, Math.PI, 0); g.fill();
+  g.fillStyle = '#0047a0'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI); g.fill();
+  g.fillStyle = '#cd2e3a'; g.beginPath(); g.arc(-r / 2, 0, r / 2, 0, Math.PI); g.fill();
+  g.fillStyle = '#0047a0'; g.beginPath(); g.arc(r / 2, 0, r / 2, Math.PI, 2 * Math.PI); g.fill();
+  g.restore();
+  const tri = [[Math.PI + a, [1, 1, 1]], [a, [0, 0, 0]], [-a, [0, 1, 0]], [Math.PI - a, [1, 0, 1]]];
+  g.fillStyle = '#000';
+  for (const [ang, pat] of tri) {
+    g.save(); g.translate(cx + Math.cos(ang) * 92, cy + Math.sin(ang) * 92); g.rotate(ang + Math.PI / 2);
+    pat.forEach((solid, i) => { const y = (i - 1) * 8.5 - 2.5; if (solid) g.fillRect(-15, y, 30, 5); else { g.fillRect(-15, y, 13.5, 5); g.fillRect(1.5, y, 13.5, 5); } });
+    g.restore();
+  }
+  return c;
+}
+function drawNkFlag() {
+  const c = document.createElement('canvas'); c.width = 400; c.height = 200; const g = c.getContext('2d');
+  g.fillStyle = '#024fa2'; g.fillRect(0, 0, 400, 200); g.fillStyle = '#fff'; g.fillRect(0, 34, 400, 132);
+  g.fillStyle = '#ed1c27'; g.fillRect(0, 40, 400, 120); g.fillStyle = '#fff'; g.beginPath(); g.arc(150, 100, 45, 0, 7); g.fill();
+  g.fillStyle = '#ed1c27'; g.beginPath();
+  for (let i = 0; i < 10; i++) { const rr = i % 2 ? 17 : 43, t = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(150 + rr * Math.cos(t), 100 + rr * Math.sin(t)); }
+  g.closePath(); g.fill(); return c;
+}
+function bordered(canvas) {
+  const p = document.createElement('canvas'); p.width = canvas.width + 24; p.height = canvas.height + 24;
+  const g = p.getContext('2d'); g.fillStyle = '#2b2b22'; g.fillRect(0, 0, p.width, p.height); g.drawImage(canvas, 12, 12); return p;
+}
+function roundEmblem(img) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.beginPath(); g.arc(128, 128, 125, 0, 7); g.clip(); g.drawImage(img, 0, 0, 256, 256); return c;
+}
+
+export async function loadAssets(onProgress) {
+  const gl = new GLTFLoader();
+  const files = ['soldier.glb', 'soldier_lo.glb', 'soldier_vlo.glb', 'm4.glb', 'ak.glb', 'abrams.glb', 'v07.glb'];
+  const done = {}; let n = 0;
+  const loadOne = f => new Promise((res, rej) => gl.load((window.ASSET_URLS && window.ASSET_URLS[f]) || ('assets/' + f), g => { n++; onProgress && onProgress(n / (files.length + 1)); res(g); }, undefined, rej));
+  const [hi, lo, vlo, m4, ak, abrams, v07] = await Promise.all(files.map(loadOne));
+  const emblemImg = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'assets/nk_emblem.png'; });
+  onProgress && onProgress(1);
+
+  const clips = {}; for (const c of hi.animations) clips[c.name] = c;
+  // lock horizontal root motion on every clip (we move characters ourselves)
+  for (const c of Object.values(clips)) {
+    for (const t of c.tracks) if (/Hips\.position$/.test(t.name)) {
+      const v = t.values; const x0 = v[0], z0 = v[2];
+      for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
+    }
+  }
+  done.clips = clips; done.gunScenes = { m4: m4.scene, ak: ak.scene }; done.emblemImg = emblemImg;
+  done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; done.abrams = abrams.scene; done.v07 = v07.scene;
+  return done;
+}
+
+function toonify(root, tint) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+    const conv = m => { const n = new THREE.MeshToonMaterial({ map: m.map || null, color: m.map ? 0xffffff : m.color, gradientMap: toonRamp });
+      n.color.multiply(new THREE.Color(tint)); return n; };
+    o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+  });
+}
+
+function gunModel(assets, kind) {
+  const spec = GUNS[kind];
+  const g = assets.gunScenes[kind].clone(true);
+  const metal = toon(0x2a2c30), metal2 = toon(0x3e4248), wood = toon(0x8a4f26);
+  const woodParts = /Foregrip|Stock_low|StockButt|Grip_low/;
+  g.updateMatrixWorld(true);
+  const groups = new Map();
+  g.traverse(o => { if (!o.isMesh) return; if (kind === 'm4' && /Lens_cover/i.test(o.name)) return;
+    const mat = kind === 'ak' ? (woodParts.test(o.name) ? wood : metal) : (/cover/i.test(o.name) ? metal2 : metal);
+    let geo = o.geometry.clone(); for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
+    if (geo.index) geo = geo.toNonIndexed(); geo.applyMatrix4(o.matrixWorld);
+    if (!groups.has(mat)) groups.set(mat, []); groups.get(mat).push(geo); });
+  const merged = new THREE.Group();
+  for (const [mat, geos] of groups) { const mg = mergeGeometries(geos); if (!mg.attributes.normal) mg.computeVertexNormals(); const m = new THREE.Mesh(mg, mat); m.castShadow = true; merged.add(m); }
+  merged.position.set(-spec.grip[0], -spec.grip[1], -spec.grip[2]);
+  const inner = new THREE.Group(); inner.add(merged); inner.scale.setScalar(spec.scale);
+  inner.rotation.y = spec.flip ? Math.PI / 2 : -Math.PI / 2;
+  const outer = new THREE.Group(); outer.add(inner);
+  outer.userData = { h: spec.h, muzzle: spec.muzzle, kind, name: spec.name };
+  return outer; // local space (cm): +Z = barrel, +Y = up, origin = grip
+}
+
+function palm(root, side) {
+  const h = root.getObjectByName('mixamorig' + side + 'Hand').getWorldPosition(new THREE.Vector3());
+  const m = root.getObjectByName('mixamorig' + side + 'HandMiddle1').getWorldPosition(new THREE.Vector3());
+  return h.lerp(m, 0.6);
+}
+
+function attachPatch(root, side, canvas, h, round, along = 0.45) {
+  root.updateMatrixWorld(true);
+  const armName = side > 0 ? 'mixamorigLeftArm' : 'mixamorigRightArm';
+  const arm = root.getObjectByName(armName), fore = root.getObjectByName(armName.replace('Arm', 'ForeArm'));
+  const pa = arm.getWorldPosition(new THREE.Vector3()), pf = fore.getWorldPosition(new THREE.Vector3());
+  const target = pa.clone().lerp(pf, along);
+  const meshes = []; root.traverse(o => { if (o.isMesh) meshes.push(o); });
+  const sideDir = new THREE.Vector3(side, 0, 0);
+  const rc = new THREE.Raycaster(target.clone().addScaledVector(sideDir, 80), sideDir.clone().negate(), 0, 200);
+  const hits = rc.intersectObjects(meshes, false);
+  const pos = hits.length ? hits[0].point.clone() : target.clone().addScaledVector(sideDir, 6);
+  const src = round ? canvas : bordered(canvas);
+  const tex = new THREE.CanvasTexture(src); tex.colorSpace = THREE.SRGBColorSpace;
+  const w = h * src.width / src.height;
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp, transparent: round, alphaTest: round ? 0.5 : 0, polygonOffset: true, polygonOffsetFactor: -4 }));
+  patch.material.userData.outlineParameters = { visible: false };
+  const axis = pf.clone().sub(pa).normalize();
+  const out = sideDir.clone().sub(axis.clone().multiplyScalar(sideDir.dot(axis))).normalize();
+  const right = new THREE.Vector3().crossVectors(axis.clone().negate(), out).normalize();
+  patch.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, axis.clone().negate(), out));
+  patch.position.copy(pos).addScaledVector(out, 1.2);
+  root.add(patch); patch.updateMatrixWorld(); arm.attach(patch);
+}
+
+// Build a template soldier (cm units, at origin) for a side, with rifle + patches
+export function buildTemplate(assets, side, detail) {
+  const root = SkeletonUtils.clone(assets.meshes[detail] || assets.meshes.hi);
+  toonify(root, side === 'rok' ? 0xffffff : 0xb89a62);
+  // calibrate in the aiming-idle pose
+  const mixer = new THREE.AnimationMixer(root);
+  mixer.clipAction(assets.clips.Idle).play(); mixer.setTime(0); root.updateMatrixWorld(true);
+  if (side === 'rok') attachPatch(root, 1, drawTaegukgi(), 5.2, false);
+  else { attachPatch(root, 1, roundEmblem(assets.emblemImg), 7.5, true); attachPatch(root, -1, drawNkFlag(), 3.6, false); }
+  const R = palm(root, 'Right'), L = palm(root, 'Left');
+  const rifle = gunModel(assets, side === 'rok' ? 'm4' : 'ak'); const h = rifle.userData.h;
+  let up = new THREE.Vector3(0, 1, 0); const f = new THREE.Vector3();
+  for (let i = 0; i < 4; i++) { f.copy(L).sub(R.clone().addScaledVector(up, h - 3)).normalize(); const sd = new THREE.Vector3().crossVectors(up, f).normalize(); up = new THREE.Vector3().crossVectors(f, sd); }
+  const sd = new THREE.Vector3().crossVectors(up, f).normalize();
+  rifle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sd, up, f));
+  rifle.position.copy(R).addScaledVector(up, 1);
+  rifle.name = 'RIFLE';
+  root.add(rifle); rifle.updateMatrixWorld(); root.getObjectByName('mixamorigRightHand').attach(rifle);
+  mixer.stopAllAction(); mixer.uncacheRoot(root);
+  return root;
+}
+
+export function cloneSoldier(template) {
+  const s = SkeletonUtils.clone(template);
+  // materials shared is fine except we need per-instance flash; keep shared
+  return s;
+}

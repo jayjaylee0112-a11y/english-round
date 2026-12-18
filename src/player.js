@@ -1,0 +1,250 @@
+// First-person player: movement, collision, weapon (M4 viewmodel using the soldier's own arms), aim assist.
+import * as THREE from 'three';
+import { Soldier } from './enemy.js';
+import { toonRamp } from './assets.js';
+import { collideCircle, rayWorld, heightAt } from './world.js';
+import { sfx } from './audio.js';
+
+const V = () => new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+function segDist(p, a, b) { // distance from point p to segment ab
+  const ab = b.clone().sub(a), t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq()));
+  return p.distanceTo(a.clone().addScaledVector(ab, t));
+}
+// ray vs sphere -> t or -1
+function raySphere(o, d, c, r) { const oc = o.clone().sub(c); const b = oc.dot(d), cc = oc.lengthSq() - r * r, h = b * b - cc; if (h < 0) return -1; const t = -b - Math.sqrt(h); return t > 0 ? t : -1; }
+function rayCapsule(o, d, a, b, r) { // sample-based (cheap & good enough)
+  let best = -1;
+  for (let i = 0; i <= 6; i++) { const c = a.clone().lerp(b, i / 6); const t = raySphere(o, d, c, r); if (t > 0 && (best < 0 || t < best)) best = t; }
+  return best;
+}
+
+export class Player {
+  constructor(game, template, clips, camera) {
+    this.game = game; this.cam = camera;
+    this.pos = new THREE.Vector3(0, 0, 38); this.y = 0; this.vy = 0; this.yaw = 0; this.pitch = 0;
+    this.crouch = false; this.crouchK = 0; this.sprint = false; this.ads = false; this.adsK = 0;
+    this.hp = 100; this.alive = true; this.regenT = 0; this.speed2d = 0; this.inCoverTime = 0;
+    this.mag = 30; this.reserve = 150; this.reloading = 0; this.fireCd = 0; this.grenades = 2; this.grenadeCd = 0;
+    this.shots = 0; this.hits = 0; this.heads = 0; this.kills = 0;
+    this.weapon = 'rifle'; this.hasRPG = false; this.rpgLoaded = 0; this.rpgAmmo = 0; this.rpgReload = 0; this.switchT = 0;
+    this.recoil = 0; this.kick = 0; this.bobT = 0; this.spreadK = 0; this.vel = V();
+    // viewmodel = the soldier itself (head + legs hidden)
+    this.vm = new Soldier(template, clips);
+    const hide = n => { const b = this.vm.model.getObjectByName('mixamorig' + n); if (b) b.scale.setScalar(0.0001); };
+    ['Head', 'LeftUpLeg', 'RightUpLeg'].forEach(hide);
+    this.vm.model.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; if (/Lens_cover/i.test(o.name)) o.visible = false; } });
+    this.vmScene = new THREE.Scene(); this.vmRoot = new THREE.Group(); this.vmScene.add(this.vmRoot); this.vmRoot.add(this.vm.root);
+    this.vmScene.add(new THREE.HemisphereLight(0xe6eeff, 0x5a5040, 1.6));
+    const dl = new THREE.DirectionalLight(0xfff1dc, 2.2); dl.position.set(0.5, 1, 0.3); this.vmScene.add(dl);
+    this.vm.play('Idle', { fade: 0 });
+    this.calibrateViewmodel();
+    // muzzle flash sprite in the viewmodel scene
+    const fc = document.createElement('canvas'); fc.width = fc.height = 64; const g = fc.getContext('2d'); g.translate(32, 32);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 30); gr.addColorStop(0, 'rgba(255,255,220,1)'); gr.addColorStop(0.3, 'rgba(255,190,80,0.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
+    g.fillStyle = gr; g.fillRect(-32, -32, 64, 64);
+    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(fc), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true }));
+    this.flash.scale.setScalar(0.22); this.flash.visible = false; this.vmScene.add(this.flash); this.flashT = 0;
+    // RPG-7 viewmodel (procedural): tube along -Z
+    const tm = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: toonRamp });
+    const olive = tm(0x4b5236), wood = tm(0x5e3a1e), metal = tm(0x2b2c2e), war = tm(0x5b6b3a);
+    const R = this.rpg = new THREE.Group(); const add = (geo, mat, x, y, z, rx = Math.PI / 2) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; R.add(m); return m; };
+    add(new THREE.CylinderGeometry(0.042, 0.042, 0.95, 12), olive, 0, 0, -0.1);
+    add(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 12), wood, 0, 0, -0.05);
+    add(new THREE.CylinderGeometry(0.06, 0.042, 0.18, 12), metal, 0, 0, 0.42);
+    this.rpgWarhead = new THREE.Group(); R.add(this.rpgWarhead);
+    const wh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.05, 0.22, 12), war); wh1.rotation.x = Math.PI / 2; wh1.position.z = -0.66; this.rpgWarhead.add(wh1);
+    const wh2 = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.2, 12), war); wh2.rotation.x = -Math.PI / 2; wh2.position.z = -0.87; this.rpgWarhead.add(wh2);
+    add(new THREE.BoxGeometry(0.03, 0.14, 0.05), metal, 0, -0.1, 0.02, 0.2); add(new THREE.BoxGeometry(0.03, 0.14, 0.05), metal, 0, -0.1, -0.22, 0.2);
+    add(new THREE.BoxGeometry(0.03, 0.07, 0.03), metal, 0.03, 0.07, -0.18, 0);
+    R.visible = false; this.vmScene.add(R);
+  }
+  calibrateViewmodel() {
+    // place the soldier so its rifle points straight down the camera's -Z with the sight under the eye
+    const m = this.vm.model; this.vm.mixer.setTime(0); this.vm.root.updateMatrixWorld(true);
+    const rifle = this.vm.rifle; const u = rifle.userData;
+    const rq = rifle.getWorldQuaternion(new THREE.Quaternion());
+    // rifle local axes: +Z barrel, +Y up -> camera: -Z forward, +Y up
+    const want = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)));
+    const q = want.multiply(rq.invert());
+    this.vm.root.quaternion.copy(q); this.vm.root.updateMatrixWorld(true);
+    this.sightLocal = new THREE.Vector3(0, u.h + 7.3, 9.5);
+    this.baseQ = q.clone();
+  }
+  eye(out = V()) { return out.set(this.pos.x, this.y + 1.62 - this.crouchK * 0.6, this.pos.z); }
+  chest(out = V()) { return out.set(this.pos.x, this.y + 1.25 - this.crouchK * 0.45, this.pos.z); }
+  forward(out = V()) { return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
+  rightVec(out = V()) { return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); }
+
+  damage(n, fromPos, game) {
+    if (!this.alive) return;
+    this.hp -= n; this.regenT = 4; sfx.hurt(); game.hud.damageFrom(fromPos);
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; game.onPlayerDeath(); }
+  }
+
+  // ---- aim assist: find the enemy closest to the crosshair inside a cone ----
+  assistTarget(maxDeg) {
+    const e = this.eye(), f = this.forward(); let best = null, bestA = maxDeg * Math.PI / 180;
+    for (const en of this.game.enemies) {
+      if (en.dead) continue; const c = en.bones.spine2.getWorldPosition(V());
+      const to = c.clone().sub(e); const d = to.length(); if (d > 70) continue; to.divideScalar(d);
+      const a = Math.acos(Math.max(-1, Math.min(1, to.dot(f)))); const allow = bestA + Math.atan(0.5 / d);
+      if (a < allow && this.game.los(e, c)) { bestA = a; best = { en, c, a, d }; }
+    }
+    return best;
+  }
+
+  update(dt, inp) {
+    const game = this.game;
+    if (!this.alive) { this.cam.position.lerp(this.eye().setY(this.y + 0.4), dt * 2); return; }
+    // --- look ---
+    let sens = inp.lookScale;
+    const at = game.settings.aimAssist ? this.assistTarget(this.ads ? 5 : 8) : null;
+    if (at && (inp.turning || inp.mouseMoved)) sens *= 0.6;  // "friction" near targets
+    this.yaw -= inp.dx * sens; this.pitch -= inp.dy * sens;
+    if (at && game.settings.aimAssist && (inp.turning || this.speed2d > 0.5 || inp.fire)) { // gentle pull
+      const e = this.eye(); const to = at.c.clone().sub(e).normalize();
+      const wantYaw = Math.atan2(-to.x, -to.z), wantPitch = Math.asin(to.y);
+      let dy = wantYaw - this.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+      const k = Math.min(1, dt * (inp.keyboardLook ? 4 : 2));
+      this.yaw += dy * k; this.pitch += (wantPitch - this.pitch) * k;
+    }
+    this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + this.recoil * dt * 0));
+    // --- move ---
+    this.crouch = inp.crouch; this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
+    this.ads = inp.ads && !this.reloading && !(this.weapon === 'rpg' && this.rpgReload); this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
+    this.sprint = inp.sprint && inp.mz > 0 && !this.ads && !this.crouch;
+    const sp = this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6;
+    const fwd = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = this.rightVec();
+    const wish = V().addScaledVector(fwd, inp.mz).addScaledVector(right, inp.mx); if (wish.lengthSq() > 1) wish.normalize();
+    const floor0 = heightAt(this.pos.x, this.pos.z); const ground = this.y <= floor0 + 0.06;
+    const acc = ground ? 12 : 3; this.vel.x += (wish.x * sp - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wish.z * sp - this.vel.z) * Math.min(1, dt * acc);
+    this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
+    collideCircle(game.colliders, this.pos, 0.38, this.y + 0.1, this.y + 1.7 - this.crouchK * 0.6);
+    const floor = heightAt(this.pos.x, this.pos.z);
+    if (inp.jump && ground && !this.crouch) this.vy = 4.6;
+    if (ground && this.vy <= 0 && this.y - floor < 0.7) { this.y = floor; this.vy = 0; }   // stick to slopes
+    else { this.vy -= 13 * dt; this.y += this.vy * dt; }
+    if (this.y < floor) { this.y = floor; this.vy = 0; }
+    this.airborne = this.y > floor + 0.06; this.pos.y = this.y;
+    this.speed2d = Math.hypot(this.vel.x, this.vel.z);
+    this.bobT += dt * this.speed2d * (this.sprint ? 1.25 : 1.6) * (ground ? 1 : 0);
+    // --- weapon ---
+    this.fireCd -= dt; this.grenadeCd -= dt; this.inCoverTime += dt;
+    // weapon switching: 1 rifle, 2 RPG, Q toggle
+    let want = this.weapon;
+    if (inp.slot1) want = 'rifle'; if (inp.slot2 && this.hasRPG) want = 'rpg'; if (inp.swap && this.hasRPG) want = this.weapon === 'rifle' ? 'rpg' : 'rifle';
+    if (want !== this.weapon && !this.reloading) { this.weapon = want; this.switchT = 0.45; sfx.click(); }
+    this.switchT = Math.max(0, (this.switchT || 0) - dt);
+    if (this.weapon === 'rifle') {
+      if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { this.reloading = 0; const need = 30 - this.mag, take = Math.min(need, this.reserve); this.mag += take; this.reserve -= take; this.vm.play('Idle', { fade: 0.25 }); } }
+      if ((inp.reload && this.mag < 30 && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && inp.fire)) {
+        this.reloading = 2.4; this.vm.play('Reload', { once: true, speed: 3.3 / 2.4, fade: 0.15 }); sfx.reload();
+      }
+      if (inp.fire && !this.reloading && this.fireCd <= 0 && !this.sprint && !this.switchT) {
+        if (this.mag > 0) this.fire(at); else if (inp.firePressed) sfx.click();
+      }
+    } else { // RPG
+      if (this.rpgReload > 0) { this.rpgReload -= dt; if (this.rpgReload <= 0) { this.rpgReload = 0; this.rpgLoaded = 1; this.rpgAmmo--; } }
+      if (!this.rpgLoaded && !this.rpgReload && this.rpgAmmo > 0 && this.fireCd <= -0.5) { this.rpgReload = 2.2; sfx.reload(); }
+      if (inp.firePressed && this.rpgLoaded && !this.sprint && !this.switchT) {
+        this.rpgLoaded = 0; this.fireCd = 0; this.shots++; this.inCoverTime = 0; game.noiseAt = this.pos.clone(); game.noiseT = 0.3;
+        const f = this.forward(); const sp = (this.ads ? 0.4 : 1.6) * Math.PI / 180;
+        f.x += (Math.random() - 0.5) * sp; f.y += (Math.random() - 0.5) * sp; f.normalize();
+        game.fireRocket(this.rpgMuzzleWorld(), f, 'player'); this.kick = 1.6; this.pitch += 0.02; game.shake = Math.max(game.shake, 0.25);
+      } else if (inp.firePressed && !this.rpgLoaded && this.rpgAmmo <= 0 && !this.rpgReload) sfx.click();
+    }
+    if (inp.grenade && this.grenades > 0 && this.grenadeCd <= 0 && !this.reloading) {
+      this.grenades--; this.grenadeCd = 1.2; const f = this.forward();
+      game.throwGrenade(this.eye().addScaledVector(f, 0.5), null, true, f.clone().multiplyScalar(15).add(new THREE.Vector3(0, 4.5, 0)).add(this.vel));
+      sfx.pin();
+    }
+    if (!inp.fire && this.vm.cur === 'Fire' && !this.reloading) this.vm.play('Idle', { fade: 0.2 });
+    this.spreadK = Math.max(0, this.spreadK - dt * 3);
+    this.recoil = Math.max(0, this.recoil - dt * 6);
+    this.kick = Math.max(0, this.kick - dt * 10);
+    // regen
+    if (this.regenT > 0) this.regenT -= dt; else this.hp = Math.min(100, this.hp + 25 * dt);
+    this.vm.mixer.update(dt);
+    this.updateCamera(dt);
+  }
+
+  fire(at) {
+    const game = this.game; this.mag--; this.fireCd = 0.08; this.shots++; this.inCoverTime = 0;
+    game.noiseAt = this.pos.clone(); game.noiseT = 0.3;
+    if (this.vm.cur !== 'Fire') this.vm.play('Fire', { fade: 0.05, speed: 1 });
+    const e = this.eye(), f = this.forward();
+    let spread = (this.ads ? 0.35 : 1.6) + this.spreadK * (this.ads ? 0.8 : 2.2) + (this.speed2d > 1 ? (this.ads ? 0.6 : 2) : 0) + (this.airborne ? 3 : 0);
+    if (this.crouch) spread *= 0.7;
+    const sr = spread * Math.PI / 180 * Math.sqrt(Math.random()), sa = Math.random() * Math.PI * 2;
+    const right = this.rightVec(), up = V().crossVectors(right, f);
+    const dir = f.clone().addScaledVector(right, Math.cos(sa) * Math.tan(sr)).addScaledVector(up, Math.sin(sa) * Math.tan(sr)).normalize();
+    // bullet magnetism
+    if (at && game.settings.aimAssist && at.a < (this.ads ? 2.5 : 3.5) * Math.PI / 180 && Math.random() < 0.85) {
+      const aimAt = at.c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.3, (Math.random() - 0.2) * 0.5, (Math.random() - 0.5) * 0.3));
+      dir.copy(aimAt.sub(e).normalize());
+    }
+    // hit test: world then enemies
+    let tWorld = rayWorld(game.colliders, e, dir, 200); if (tWorld < 0) tWorld = 200;
+    let best = null, bestT = tWorld;
+    for (const en of game.enemies) {
+      if (en.dead) continue; const hv = en.hitVolumes();
+      const th = raySphere(e, dir, hv.head, hv.headR); if (th > 0 && th < bestT) { bestT = th; best = { en, head: true }; }
+      const tb = rayCapsule(e, dir, hv.body[0], hv.body[1], hv.bodyR); if (tb > 0 && tb < bestT - 0.05) { bestT = tb; best = { en, head: false }; }
+    }
+    const hitPos = e.clone().addScaledVector(dir, bestT);
+    if (best) {
+      this.hits++; if (best.head) this.heads++;
+      const killed = best.en.damage(best.head ? 100 : 34, this.pos, game);
+      game.hud.hitmarker(killed, best.head); killed ? sfx.kill() : sfx.hit();
+      game.fx.impact(hitPos, dir.clone().negate());
+      if (killed) { this.kills++; game.onKill(best.en, best.head); }
+    } else if (bestT < 200) game.fx.impact(hitPos, dir.clone().negate());
+    // effects
+    const mw = this.vmMuzzleWorld(); game.fx.tracer(mw, hitPos); game.fx.light.position.copy(e); game.fx.light.intensity = 3; game.fx.lightT = 0.04;
+    this.flashT = 0.045; this.flash.material.rotation = Math.random() * 6.28;
+    sfx.m4();
+    this.recoil = 1; this.kick = 1; this.spreadK = Math.min(1, this.spreadK + 0.18);
+    this.pitch += (this.ads ? 0.006 : 0.009) * (0.8 + Math.random() * 0.4); this.yaw += (Math.random() - 0.5) * 0.006;
+  }
+  rpgMuzzleWorld() { return this.rpg.localToWorld(V().set(0, 0, -0.9)); }
+  vmMuzzleWorld() { // muzzle of the viewmodel, converted into world space for tracers
+    const u = this.vm.rifle.userData; return this.vm.rifle.localToWorld(V().set(0, u.h - 2, u.muzzle));
+  }
+  updateCamera(dt) {
+    const e = this.eye(); this.cam.position.copy(e);
+    this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    const fov = THREE.MathUtils.lerp(74, this.weapon === 'rpg' ? 52 : 56, this.adsK); if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
+    if (this.game.shake > 0) { this.cam.position.x += (Math.random() - 0.5) * this.game.shake * 0.15; this.cam.position.y += (Math.random() - 0.5) * this.game.shake * 0.15; }
+    this.cam.updateMatrixWorld();
+    // viewmodel: hip position -> ADS position, plus bob / kick / sway
+    const hip = new THREE.Vector3(0.12, -0.13, -0.32), aim = new THREE.Vector3(0, -0.03, -0.26);
+    const target = hip.clone().lerp(aim, this.adsK);
+    const bobA = (1 - this.adsK * 0.85) * Math.min(1, this.speed2d / 4);
+    target.x += Math.sin(this.bobT) * 0.012 * bobA; target.y += Math.abs(Math.cos(this.bobT)) * 0.014 * bobA - (this.sprint ? 0.05 : 0);
+    target.z += this.kick * 0.035 * (1 - this.adsK * 0.5);
+    // the root holds the camera transform; inside it the soldier is offset so the sight lands on `target`
+    this.vmRoot.position.copy(this.cam.position); this.vmRoot.quaternion.copy(this.cam.quaternion);
+    const q = this.baseQ.clone();
+    if (this.sprint) q.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.25, 0.6, 0.35)));
+    q.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(this.kick * 0.05, 0, 0)));
+    this.vm.root.quaternion.copy(q); this.vm.root.position.set(0, 0, 0); this.vmRoot.updateMatrixWorld(true);
+    const sightRoot = this.vmRoot.worldToLocal(this.vm.rifle.localToWorld(this.sightLocal.clone()));
+    this.vm.root.position.copy(target).sub(sightRoot);
+    this.vmRoot.updateMatrixWorld(true);
+    // RPG viewmodel placement
+    const isR = this.weapon === 'rpg'; this.vm.root.visible = !isR && !this.switchT; this.rpg.visible = isR && !this.switchT;
+    if (isR) {
+      const rh = new THREE.Vector3(0.2, -0.19, -0.4), ra = new THREE.Vector3(0.085, -0.105, -0.36); const t = rh.lerp(ra, this.adsK);
+      t.y -= (this.rpgReload > 0 ? Math.sin(Math.min(1, this.rpgReload / 2.2) * Math.PI) * 0.25 : 0) + (this.sprint ? 0.08 : 0);
+      t.x += Math.sin(this.bobT) * 0.01 * (1 - this.adsK); t.z += this.kick * 0.06;
+      this.rpg.position.copy(t).applyQuaternion(this.cam.quaternion).add(this.cam.position);
+      this.rpg.quaternion.copy(this.cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(this.kick * 0.06, 0.02 * (1 - this.adsK), 0)));
+      this.rpgWarhead.visible = !!this.rpgLoaded;
+    }
+    // flash
+    if (this.flashT > 0) { this.flashT -= dt; this.flash.visible = true; const u = this.vm.rifle.userData; this.flash.position.copy(this.vm.rifle.localToWorld(V().set(0, u.h - 2, u.muzzle + 6))); }
+    else this.flash.visible = false;
+  }
+}
