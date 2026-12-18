@@ -62,6 +62,7 @@ export class Enemy extends Soldier {
     // drop the rifle into the world
     const r = this.rifle; const wp = r.getWorldPosition(V()), wq = r.getWorldQuaternion(new THREE.Quaternion()), ws = r.getWorldScale(V());
     game.scene.attach(r); r.position.copy(wp); r.quaternion.copy(wq); r.scale.copy(ws);
+    game.mission.addEnemyDrop(r, this.cfg.drop);
     this.drop = { o: r, v: new THREE.Vector3((Math.random() - 0.5) * 1.5, 1.2, (Math.random() - 0.5) * 1.5), spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), rest: false };
   }
   setState(s, game) { this.state = s; this.stateT = 0;

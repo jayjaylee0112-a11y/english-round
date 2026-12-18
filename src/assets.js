@@ -11,9 +11,14 @@ export const toonRamp = (() => {
 export const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp, ...extra });
 
 // gun specs in the gun's own file units. grip = pistol grip, h = barrel height above grip (cm), muzzle = cm forward of grip
-const GUNS = {
-  m4: { file: 'm4.glb', scale: 100, grip: [-0.165, -0.03, 0], flip: false, h: 8.2, muzzle: 53, name: 'M4A1' },
-  ak: { file: 'ak.glb', scale: 1, grip: [19.2, 4.4, 0], flip: true, h: 6.6, muzzle: 64, name: 'AK-47' },
+// grip = pistol grip in file units, h = barrel height above grip (cm), muzzle = cm in front of grip, sight = [height, forward] (cm) for aiming
+export const GUNS = {
+  m4: { file: 'm4.glb', scale: 100, grip: [-0.165, -0.03, 0], flip: false, h: 8.2, muzzle: 53, sight: [15.5, 9.5], name: 'M4A1' },
+  ak: { file: 'ak.glb', scale: 1, grip: [19.2, 4.4, 0], flip: true, h: 6.6, muzzle: 64, sight: [10.2, 30], name: 'AK-47' },
+  ar15: { file: 'ar15.glb', scale: 100, grip: [-0.212, -0.046, 0], flip: false, h: 8.3, muzzle: 67, sight: [16.6, 44], name: 'AR-15', color: 0x26282b },
+  m249: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'M249', color: 0x303234 },
+  amr: { file: 'amr.glb', scale: 100, grip: [-0.39, -0.058, 0], flip: false, h: 7.2, muzzle: 111, sight: [16, 22], name: '대물 저격총', color: 0x5d5c4a },
+  magnum: { file: 'magnum.glb', scale: 100, grip: [-0.104, -0.023, 0], flip: false, h: 6.9, muzzle: 25, sight: [10.8, 23], name: '.357 매그넘', color: 0x9aa0a8 },
 };
 
 function drawTaegukgi() {
@@ -54,10 +59,10 @@ function roundEmblem(img) {
 
 export async function loadAssets(onProgress) {
   const gl = new GLTFLoader();
-  const files = ['soldier.glb', 'soldier_lo.glb', 'soldier_vlo.glb', 'm4.glb', 'ak.glb', 'abrams.glb', 'v07.glb'];
+  const files = ['soldier.glb', 'soldier_lo.glb', 'soldier_vlo.glb', 'm4.glb', 'ak.glb', 'abrams.glb', 'v07.glb', 't90.glb', 'ar15.glb', 'm249.glb', 'amr.glb', 'magnum.glb', 'rpg.glb', 'grenade.glb'];
   const done = {}; let n = 0;
   const loadOne = f => new Promise((res, rej) => gl.load((window.ASSET_URLS && window.ASSET_URLS[f]) || ('assets/' + f), g => { n++; onProgress && onProgress(n / (files.length + 1)); res(g); }, undefined, rej));
-  const [hi, lo, vlo, m4, ak, abrams, v07] = await Promise.all(files.map(loadOne));
+  const [hi, lo, vlo, m4, ak, abrams, v07, t90, ar15, m249, amr, magnum, rpg, grenade] = await Promise.all(files.map(loadOne));
   const emblemImg = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'assets/nk_emblem.png'; });
   onProgress && onProgress(1);
 
@@ -69,8 +74,8 @@ export async function loadAssets(onProgress) {
       for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
     }
   }
-  done.clips = clips; done.gunScenes = { m4: m4.scene, ak: ak.scene }; done.emblemImg = emblemImg;
-  done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; done.abrams = abrams.scene; done.v07 = v07.scene;
+  done.clips = clips; done.gunScenes = { m4: m4.scene, ak: ak.scene, ar15: ar15.scene, m249: m249.scene, amr: amr.scene, magnum: magnum.scene }; done.rpgScene = rpg.scene; done.grenadeScene = grenade.scene; done.emblemImg = emblemImg;
+  done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; done.abrams = abrams.scene; done.v07 = v07.scene; done.t90 = t90.scene;
   return done;
 }
 
@@ -84,15 +89,15 @@ function toonify(root, tint) {
   });
 }
 
-function gunModel(assets, kind) {
+export function gunModel(assets, kind) {
   const spec = GUNS[kind];
   const g = assets.gunScenes[kind].clone(true);
-  const metal = toon(0x2a2c30), metal2 = toon(0x3e4248), wood = toon(0x8a4f26);
+  const metal = toon(0x2a2c30), metal2 = toon(0x3e4248), wood = toon(0x8a4f26), mats = {};
   const woodParts = /Foregrip|Stock_low|StockButt|Grip_low/;
   g.updateMatrixWorld(true);
   const groups = new Map();
   g.traverse(o => { if (!o.isMesh) return; if (kind === 'm4' && /Lens_cover/i.test(o.name)) return;
-    const mat = kind === 'ak' ? (woodParts.test(o.name) ? wood : metal) : (/cover/i.test(o.name) ? metal2 : metal);
+    const mat = spec.color ? (mats[spec.color] ||= toon(spec.color)) : kind === 'ak' ? (woodParts.test(o.name) ? wood : metal) : (/cover/i.test(o.name) ? metal2 : metal);
     let geo = o.geometry.clone(); for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
     if (geo.index) geo = geo.toNonIndexed(); geo.applyMatrix4(o.matrixWorld);
     if (!groups.has(mat)) groups.set(mat, []); groups.get(mat).push(geo); });
@@ -102,7 +107,7 @@ function gunModel(assets, kind) {
   const inner = new THREE.Group(); inner.add(merged); inner.scale.setScalar(spec.scale);
   inner.rotation.y = spec.flip ? Math.PI / 2 : -Math.PI / 2;
   const outer = new THREE.Group(); outer.add(inner);
-  outer.userData = { h: spec.h, muzzle: spec.muzzle, kind, name: spec.name };
+  outer.userData = { h: spec.h, muzzle: spec.muzzle, kind, name: spec.name, sight: spec.sight };
   return outer; // local space (cm): +Z = barrel, +Y = up, origin = grip
 }
 

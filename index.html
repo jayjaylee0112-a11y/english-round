@@ -70,6 +70,9 @@
   #hitmarker.head:before, #hitmarker.head:after { background: linear-gradient(#ffcf5a 0 35%, transparent 35% 65%, #ffcf5a 65%); }
   #hitmarker.kill:before, #hitmarker.kill:after { background: linear-gradient(var(--red) 0 38%, transparent 38% 62%, var(--red) 62%); width: 3px; }
   #reddot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #ff2a1a; box-shadow: 0 0 6px 2px rgba(255,40,20,.8); opacity: 0; }
+  #scope { position: fixed; inset: 0; display: none; background: radial-gradient(circle at center, transparent 0 34vmin, #000 34.3vmin); }
+  #scope i { position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%,-50%); border-radius: 50%;
+    background: linear-gradient(#000,#000) center/1.5px 100% no-repeat, linear-gradient(#000,#000) center/100% 1.5px no-repeat; box-shadow: inset 0 0 40px rgba(0,0,0,.6); }
   #dmgWrap { position: absolute; left: 50%; top: 50%; }
   .dmgArc { position: absolute; left: -60px; top: -170px; width: 120px; height: 34px; transform-origin: 60px 170px;
     background: radial-gradient(ellipse at 50% 100%, rgba(255,40,20,.9), transparent 70%); clip-path: ellipse(50% 60% at 50% 100%); }
@@ -110,6 +113,21 @@
   #capture { position: absolute; left: 50%; top: 40%; width: 320px; margin-left: -160px; display: none; text-align: center; font-size: 15px; }
   #capFill { height: 100%; background: #5aa0ff; }
   #slots { font-size: 11px; margin-top: 4px; } #slots span { padding: 1px 6px; margin-left: 4px; border: 1px solid rgba(255,255,255,.25); color: #aaa; } #slots span.on { color: #fff; border-color: #ffcf5a; }
+  #hotbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 4px; }
+  .hs { width: 58px; height: 46px; background: rgba(16,18,22,.7); border: 1px solid rgba(255,255,255,.18); position: relative; text-align: center; padding-top: 9px; }
+  .hs em { position: absolute; left: 4px; top: 2px; font: 700 10px system-ui; color: #aaa; font-style: normal; }
+  .hs b { display: block; font-size: 14px; } .hs small { font-size: 10px; color: #ccc; } .hs.empty { opacity: .45; }
+  .hs.on { border-color: #ffcf5a; background: rgba(60,50,20,.75); box-shadow: 0 0 0 1px #ffcf5a inset; }
+  #pickPrompt { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); background: rgba(16,18,22,.75); padding: 6px 14px; font-size: 15px; display: none; }
+  #pickPrompt small { color: #bbb; } #pickPrompt b { color: #ff8a7a; }
+  #invPanel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, 92vw); background: rgba(14,16,20,.9); border: 1px solid rgba(255,255,255,.15); border-left: 4px solid #d93a2b; padding: 16px 18px; display: none; }
+  #invPanel.show { display: block; } #invPanel h3 { margin: 0 0 12px; font-size: 18px; } #invPanel h3 small { font-size: 12px; color: #aaa; font-weight: 500; margin-left: 8px; }
+  #invGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .ic { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.15); padding: 10px; min-height: 92px; position: relative; }
+  .ic em { position: absolute; right: 8px; top: 6px; font-style: normal; color: #888; font-size: 12px; } .ic b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .ic span { display: block; font-size: 12px; color: #bbb; } .ic i { display: block; font-style: normal; margin-top: 6px; color: #ffcf5a; font-size: 13px; }
+  .ic.on { border-color: #ffcf5a; } .ic.empty span { color: #666; margin-top: 18px; }
+  #prompt { bottom: 140px !important; }
   #fps { position: absolute; right: 8px; top: 64px; font: 600 11px monospace; color: #9f9; }
   #pauseHint { position: absolute; left: 22px; top: 112px; font-size: 11px; color: rgba(255,255,255,.55); }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } #compass { display: none; } }
@@ -128,6 +146,7 @@
   <div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
   <div id="hitmarker"></div>
   <div id="reddot"></div>
+  <div id="scope"><i></i></div>
   <div id="dmgWrap"></div>
   <div id="nadeWarn">⚠ 수류탄!</div>
   <div id="tankWarn">⚠ 적 전차가 당신을 조준 중! 엄폐하라</div>
@@ -139,6 +158,9 @@
   <div id="status"><div class="name"><span class="flag"></span>대한민국 특전사</div><div class="hpBar"><div id="hpGhost"></div><div id="hpFill"></div><div class="segs"></div></div><div id="hpNum">100</div></div>
   <div id="weapon"><div id="wpnName">M4A1</div><div id="ammo"><span id="mag">30</span><span id="reserve">150</span></div><div id="gren">× 2</div><div id="fireMode">AUTO</div><div id="slots"></div></div>
   <div id="fps"></div>
+  <div id="hotbar"></div>
+  <div id="pickPrompt"></div>
+  <div id="invPanel"><h3>인벤토리 <small>Tab 닫기 · 1~8 선택 · Q 이전 무기 · 휠 넘기기 · X 버리기 · E 줍기</small></h3><div id="invGrid"></div></div>
 </div>
 
 <div id="loading" class="screen"><div class="card">
@@ -156,10 +178,12 @@
       <span>마우스 / 터치패드</span><span>시점 (클릭하면 화면에 고정)</span>
       <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span><span>키보드로 시점 돌리기 (마우스 없을 때)</span>
       <span>왼쪽 클릭 / <kbd>F</kbd></span><span>사격</span>
-      <span>오른쪽 클릭 / <kbd>E</kbd></span><span>조준 (E는 켜고 끄기)</span>
+      <span>오른쪽 클릭 / <kbd>Z</kbd></span><span>조준 (Z는 켜고 끄기)</span>
       <span><kbd>R</kbd></span><span>재장전</span>
       <span><kbd>G</kbd></span><span>수류탄</span>
-      <span><kbd>1</kbd> <kbd>2</kbd> / <kbd>Q</kbd></span><span>소총 ↔ RPG 전환 (RPG는 보급 상자에서)</span>
+      <span><kbd>1</kbd>~<kbd>8</kbd> / <kbd>Q</kbd> / 휠</span><span>인벤토리 무기 선택 (8칸)</span>
+      <span><kbd>E</kbd> / <kbd>X</kbd></span><span>떨어진 총 줍기 / 지금 든 무기 버리기</span>
+      <span><kbd>Tab</kbd></span><span>인벤토리 열기</span>
       <span><kbd>Shift</kbd></span><span>달리기</span>
       <span><kbd>C</kbd> / <kbd>Ctrl</kbd></span><span>앉기</span>
       <span><kbd>Space</kbd></span><span>점프</span>

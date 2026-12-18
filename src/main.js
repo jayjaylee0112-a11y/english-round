@@ -71,8 +71,9 @@ class Game {
   resetLevel() {
     for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = [];
     for (const c of this.covers) c.taken = null;
-    const p = this.player; Object.assign(p, { hp: 100, alive: true, mag: 30, reserve: 150, reloading: 0, grenades: 2, yaw: 0, pitch: 0, vy: 0, shots: 0, hits: 0, heads: 0, kills: 0, crouch: false,
-      weapon: 'rifle', hasRPG: false, rpgAmmo: 0, rpgLoaded: 0, rpgReload: 0, switchT: 0 });
+    const p = this.player; Object.assign(p, { hp: 100, alive: true, reloading: 0, grenades: 2, yaw: 0, pitch: 0, vy: 0, shots: 0, hits: 0, heads: 0, kills: 0, crouch: false,
+      rpgReload: 0, switchT: 0 });
+    p.resetInventory();
     p.pos.set(0, heightAt(0, 40), 40); p.y = p.pos.y; p.vel.set(0, 0, 0); p.vm.play('Idle', { fade: 0 });
     this.elapsed = 0; this.shake = 0;
     this.mission.setup();
@@ -99,7 +100,8 @@ class Game {
   }
 
   throwGrenade(from, target, byPlayer, vel) {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), toon(0x3b4a2a)); mesh.position.copy(from); this.scene.add(mesh);
+    const mesh = new THREE.Group(); const gm = this.grenadeMat ||= toon(0x4a5a32); this.assets.grenadeScene.traverse(o => { if (o.isMesh) mesh.add(new THREE.Mesh(o.geometry, gm)); });
+    mesh.scale.setScalar(1.3); mesh.position.copy(from); this.scene.add(mesh);
     let v = vel;
     if (!v) { // ballistic solve for a fixed flight time
       const T = 1.25; const d = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)).sub(from);
@@ -155,7 +157,7 @@ class Game {
 
 // ---------- input ----------
 const input = {
-  keys: {}, edge: {}, mdx: 0, mdy: 0, mouseL: false, mouseR: false, adsToggle: false, crouchToggle: false, firePrev: false, locked: false, mouseMoved: false,
+  keys: {}, edge: {}, wheel: 0, mdx: 0, mdy: 0, mouseL: false, mouseR: false, adsToggle: false, crouchToggle: false, firePrev: false, locked: false, mouseMoved: false,
   lock() { if (TEST) return; const c = game.renderer.domElement; try { const p = c.requestPointerLock && c.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} },
   unlock() { try { document.exitPointerLock && document.exitPointerLock(); } catch (e) {} },
   read(dt) {
@@ -169,7 +171,8 @@ const input = {
       mz: (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), mx: (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0),
       sprint: !!(k.ShiftLeft || k.ShiftRight), jump: !!k.Space, crouch: this.crouchToggle || !!k.ControlLeft,
       ads: this.mouseR || this.adsToggle || !!k.KeyK, fire, firePressed: fire && !this.firePrev, reload: !!k.KeyR, grenade: !!k.KeyG,
-      slot1: !!this.edge.Digit1, slot2: !!this.edge.Digit2, swap: !!this.edge.KeyQ };
+      slot: [1, 2, 3, 4, 5, 6, 7, 8].findIndex(n => this.edge['Digit' + n]), swap: !!this.edge.KeyQ, cycle: this.wheel, drop: !!this.edge.KeyX, interact: !!this.edge.KeyE };
+    this.wheel = 0;
     this.edge = {};
     this.firePrev = fire; return o;
   },
@@ -178,7 +181,8 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (!input.keys[e.code]) {
     if (e.code === 'KeyC') input.crouchToggle = !input.crouchToggle;
-    if (e.code === 'KeyE') input.adsToggle = !input.adsToggle;
+    if (e.code === 'KeyZ') input.adsToggle = !input.adsToggle;
+    if (e.code === 'Tab') game.hud && game.hud.toggleInv();
     input.edge[e.code] = true;
     if (e.code === 'Escape' || e.code === 'KeyP') { if (game.state === 'play') game.pause(); }
   }
@@ -193,6 +197,7 @@ addEventListener('mousemove', e => {
 addEventListener('mousedown', e => { if (game.state !== 'play') return; if (!document.pointerLockElement) input.lock(); if (e.button === 0) input.mouseL = true; if (e.button === 2) input.mouseR = true; });
 addEventListener('mouseup', e => { if (e.button === 0) input.mouseL = false; if (e.button === 2) input.mouseR = false; });
 addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('wheel', e => { if (game.state === 'play') input.wheel = e.deltaY > 0 ? 1 : -1; }, { passive: true });
 document.addEventListener('pointerlockchange', () => { input.locked = !!document.pointerLockElement; });
 
 // ---------- UI wiring ----------
@@ -240,7 +245,7 @@ game.init().then(() => {
 window.__test = {
   ready: () => game.state !== 'loading',
   start: () => { game.start(); },
-  step: (n, o = {}, dt = 1 / 30) => { for (let i = 0; i < n; i++) { const base = { slot1: false, slot2: false, swap: false, dx: 0, dy: 0, lookScale: 1, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, crouch: false, ads: false, fire: false, firePressed: false, reload: false, grenade: false };
+  step: (n, o = {}, dt = 1 / 30) => { for (let i = 0; i < n; i++) { const base = { slot: -1, swap: false, cycle: 0, drop: false, interact: false, dx: 0, dy: 0, lookScale: 1, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, crouch: false, ads: false, fire: false, firePressed: false, reload: false, grenade: false };
     game.step(dt, { ...base, ...o }); game.hud.update(dt, dt); } },
   set: (fn) => fn(game),
   shotFrom: (x, y, z, tx, ty, tz) => { const c = game.camera.clone(); c.position.set(x, y, z); c.lookAt(tx, ty, tz); c.updateMatrixWorld(); game.renderer.autoClear = true; if (game.outline) game.outline.autoClear = true; if (game.outline) game.outline.render(game.scene, c); else game.renderer.render(game.scene, c); return game.renderer.domElement.toDataURL('image/jpeg', 0.85); },

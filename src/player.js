@@ -1,7 +1,7 @@
 // First-person player: movement, collision, weapon (M4 viewmodel using the soldier's own arms), aim assist.
 import * as THREE from 'three';
 import { Soldier } from './enemy.js';
-import { toonRamp } from './assets.js';
+import { toonRamp, gunModel, toon } from './assets.js';
 import { collideCircle, rayWorld, heightAt } from './world.js';
 import { sfx } from './audio.js';
 
@@ -20,6 +20,17 @@ function rayCapsule(o, d, a, b, r) { // sample-based (cheap & good enough)
   return best;
 }
 
+export const WEAPONS = {
+  m4: { name: 'M4A1', short: 'M4', mag: 30, rof: 0.08, dmg: 34, hip: 1.6, adsS: 0.35, recoil: 0.009, reload: 2.4, maxRes: 240 },
+  ak: { name: 'AK-47', short: 'AK', mag: 30, rof: 0.1, dmg: 40, hip: 2.1, adsS: 0.55, recoil: 0.013, reload: 2.6, maxRes: 210 },
+  ar15: { name: 'AR-15', short: 'AR', mag: 30, rof: 0.09, dmg: 36, hip: 1.5, adsS: 0.3, recoil: 0.008, reload: 2.3, maxRes: 240 },
+  m249: { name: 'M249', short: 'M249', mag: 100, rof: 0.07, dmg: 30, hip: 2.6, adsS: 0.8, recoil: 0.008, reload: 4.5, maxRes: 300, veh: 1 },
+  amr: { name: '대물 저격총', short: '저격', mag: 5, rof: 1.1, dmg: 150, head: 200, hip: 5, adsS: 0.03, recoil: 0.045, reload: 3.6, maxRes: 30, semi: true, scope: true, veh: 10 },
+  magnum: { name: '.357 매그넘', short: '357', mag: 6, rof: 0.32, dmg: 60, hip: 1.2, adsS: 0.3, recoil: 0.03, reload: 2.8, maxRes: 48, semi: true },
+  rpg: { name: 'RPG-7', short: 'RPG', mag: 1, maxRes: 6 },
+};
+const GUN_KINDS = ['m4', 'ak', 'ar15', 'm249', 'amr', 'magnum'];
+
 export class Player {
   constructor(game, template, clips, camera) {
     this.game = game; this.cam = camera;
@@ -28,7 +39,8 @@ export class Player {
     this.hp = 100; this.alive = true; this.regenT = 0; this.speed2d = 0; this.inCoverTime = 0;
     this.mag = 30; this.reserve = 150; this.reloading = 0; this.fireCd = 0; this.grenades = 2; this.grenadeCd = 0;
     this.shots = 0; this.hits = 0; this.heads = 0; this.kills = 0;
-    this.weapon = 'rifle'; this.hasRPG = false; this.rpgLoaded = 0; this.rpgAmmo = 0; this.rpgReload = 0; this.switchT = 0;
+    this.weapon = 'm4'; this.wdef = WEAPONS.m4; this.rpgLoaded = 0; this.rpgAmmo = 0; this.rpgReload = 0; this.switchT = 0;
+    this.inv = new Array(8).fill(null); this.cur = 0; this.lastCur = 0; this.nearDrop = null;
     this.recoil = 0; this.kick = 0; this.bobT = 0; this.spreadK = 0; this.vel = V();
     // viewmodel = the soldier itself (head + legs hidden)
     this.vm = new Soldier(template, clips);
@@ -40,6 +52,9 @@ export class Player {
     const dl = new THREE.DirectionalLight(0xfff1dc, 2.2); dl.position.set(0.5, 1, 0.3); this.vmScene.add(dl);
     this.vm.play('Idle', { fade: 0 });
     this.calibrateViewmodel();
+    // alternate gun models inside the hand-held rifle group (grip at origin, barrel +Z)
+    this.vmGuns = { m4: this.vm.rifle.children[0] }; this.vmGunData = { m4: { ...this.vm.rifle.userData } };
+    for (const k of GUN_KINDS) if (k !== 'm4') { const gm = gunModel(game.assets, k); const inner = gm.children[0]; inner.visible = false; this.vm.rifle.add(inner); this.vmGuns[k] = inner; this.vmGunData[k] = { ...gm.userData }; }
     // muzzle flash sprite in the viewmodel scene
     const fc = document.createElement('canvas'); fc.width = fc.height = 64; const g = fc.getContext('2d'); g.translate(32, 32);
     const gr = g.createRadialGradient(0, 0, 0, 0, 0, 30); gr.addColorStop(0, 'rgba(255,255,220,1)'); gr.addColorStop(0.3, 'rgba(255,190,80,0.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
@@ -50,15 +65,43 @@ export class Player {
     const tm = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: toonRamp });
     const olive = tm(0x4b5236), wood = tm(0x5e3a1e), metal = tm(0x2b2c2e), war = tm(0x5b6b3a);
     const R = this.rpg = new THREE.Group(); const add = (geo, mat, x, y, z, rx = Math.PI / 2) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; R.add(m); return m; };
-    add(new THREE.CylinderGeometry(0.042, 0.042, 0.95, 12), olive, 0, 0, -0.1);
-    add(new THREE.CylinderGeometry(0.05, 0.05, 0.26, 12), wood, 0, 0, -0.05);
-    add(new THREE.CylinderGeometry(0.06, 0.042, 0.18, 12), metal, 0, 0, 0.42);
+    { const src = game.assets.rpgScene; const body = new THREE.Group(); const m = toon(0x55603d);
+      src.traverse(o => { if (o.isMesh) { const c = new THREE.Mesh(o.geometry, m); o.updateWorldMatrix(true, false); c.applyMatrix4(o.matrixWorld); body.add(c); } });
+      body.rotation.y = Math.PI / 2; body.position.set(0, -0.02, 0.05); R.add(body); } // model +X (front) -> camera -Z
     this.rpgWarhead = new THREE.Group(); R.add(this.rpgWarhead);
-    const wh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.05, 0.22, 12), war); wh1.rotation.x = Math.PI / 2; wh1.position.z = -0.66; this.rpgWarhead.add(wh1);
-    const wh2 = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.2, 12), war); wh2.rotation.x = -Math.PI / 2; wh2.position.z = -0.87; this.rpgWarhead.add(wh2);
-    add(new THREE.BoxGeometry(0.03, 0.14, 0.05), metal, 0, -0.1, 0.02, 0.2); add(new THREE.BoxGeometry(0.03, 0.14, 0.05), metal, 0, -0.1, -0.22, 0.2);
-    add(new THREE.BoxGeometry(0.03, 0.07, 0.03), metal, 0.03, 0.07, -0.18, 0);
+    const wh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.05, 0.22, 12), war); wh1.rotation.x = Math.PI / 2; wh1.position.z = -0.53; this.rpgWarhead.add(wh1);
+    const wh2 = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.2, 12), war); wh2.rotation.x = -Math.PI / 2; wh2.position.z = -0.74; this.rpgWarhead.add(wh2);
     R.visible = false; this.vmScene.add(R);
+  }
+  get hasRPG() { return this.inv.some(w => w && w.type === 'rpg'); }
+  resetInventory() { this.inv = new Array(8).fill(null); this.inv[0] = { type: 'm4', mag: 30, reserve: 150 }; this.cur = 0; this.lastCur = 0; this.loadCur(); }
+  saveCur() { const w = this.inv[this.cur]; if (!w) return; if (w.type === 'rpg') { w.mag = this.rpgLoaded; w.reserve = this.rpgAmmo; } else { w.mag = this.mag; w.reserve = this.reserve; } }
+  loadCur() {
+    const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = WEAPONS[this.weapon] || WEAPONS.m4;
+    if (!w) return;
+    if (w.type === 'rpg') { this.rpgLoaded = w.mag; this.rpgAmmo = w.reserve; }
+    else {
+      this.mag = w.mag; this.reserve = w.reserve;
+      for (const [k, g] of Object.entries(this.vmGuns || {})) g.visible = k === w.type;
+      if (this.vmGunData) Object.assign(this.vm.rifle.userData, this.vmGunData[w.type]);
+      const s = this.vm.rifle.userData.sight || [15.5, 9.5]; this.sightLocal = new THREE.Vector3(0, s[0], s[1]);
+    }
+  }
+  equip(i) {
+    if (i === this.cur || i < 0 || i > 7 || !this.inv[i]) return;
+    this.saveCur(); this.lastCur = this.cur; this.cur = i; this.reloading = 0; this.rpgReload = 0; this.loadCur();
+    this.switchT = 0.45; this.vm.play('Idle', { fade: 0.1 }); sfx.click();
+  }
+  addItem(item, equipIt = false) {
+    let i = this.inv.findIndex(w => !w); if (i < 0) return -1;
+    this.inv[i] = item; if (equipIt || !this.inv[this.cur]) { if (!this.inv[this.cur]) { this.cur = i; this.loadCur(); this.switchT = 0.45; } else this.equip(i); }
+    return i;
+  }
+  dropCurrent() {
+    const w = this.inv[this.cur]; if (!w) return; if (this.inv.filter(Boolean).length <= 1) { this.game.hud.toast('마지막 무기는 버릴 수 없어요'); return; }
+    this.saveCur(); this.inv[this.cur] = null; const f = this.forward(); f.y = 0; f.normalize();
+    this.game.mission.spawnDrop({ ...w }, this.pos.clone().addScaledVector(f, 1.2));
+    const next = this.inv.findIndex(Boolean); this.cur = next; this.reloading = 0; this.rpgReload = 0; this.loadCur(); this.switchT = 0.45;
   }
   calibrateViewmodel() {
     // place the soldier so its rifle points straight down the camera's -Z with the sight under the eye
@@ -132,20 +175,23 @@ export class Player {
     this.bobT += dt * this.speed2d * (this.sprint ? 1.25 : 1.6) * (ground ? 1 : 0);
     // --- weapon ---
     this.fireCd -= dt; this.grenadeCd -= dt; this.inCoverTime += dt;
-    // weapon switching: 1 rifle, 2 RPG, Q toggle
-    let want = this.weapon;
-    if (inp.slot1) want = 'rifle'; if (inp.slot2 && this.hasRPG) want = 'rpg'; if (inp.swap && this.hasRPG) want = this.weapon === 'rifle' ? 'rpg' : 'rifle';
-    if (want !== this.weapon && !this.reloading) { this.weapon = want; this.switchT = 0.45; sfx.click(); }
+    // inventory: 1-8 select, Q last weapon, wheel cycles, X drop, E pick up
+    if (inp.slot >= 0) this.equip(inp.slot);
+    if (inp.swap) this.equip(this.lastCur);
+    if (inp.cycle) { for (let k = 1; k < 8; k++) { const j = (this.cur + inp.cycle * k + 8) % 8; if (this.inv[j]) { this.equip(j); break; } } }
+    if (inp.drop) this.dropCurrent();
+    this.nearDrop = this.game.mission.nearestDrop(this.pos);
+    if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
     this.switchT = Math.max(0, (this.switchT || 0) - dt);
-    if (this.weapon === 'rifle') {
-      if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { this.reloading = 0; const need = 30 - this.mag, take = Math.min(need, this.reserve); this.mag += take; this.reserve -= take; this.vm.play('Idle', { fade: 0.25 }); } }
-      if ((inp.reload && this.mag < 30 && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && inp.fire)) {
-        this.reloading = 2.4; this.vm.play('Reload', { once: true, speed: 3.3 / 2.4, fade: 0.15 }); sfx.reload();
+    if (GUN_KINDS.includes(this.weapon)) {
+      if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { this.reloading = 0; const need = this.wdef.mag - this.mag, take = Math.min(need, this.reserve); this.mag += take; this.reserve -= take; this.vm.play('Idle', { fade: 0.25 }); } }
+      if ((inp.reload && this.mag < this.wdef.mag && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && inp.fire)) {
+        this.reloading = this.wdef.reload; this.vm.play('Reload', { once: true, speed: 3.3 / this.wdef.reload, fade: 0.15 }); sfx.reload();
       }
-      if (inp.fire && !this.reloading && this.fireCd <= 0 && !this.sprint && !this.switchT) {
+      if ((this.wdef.semi ? inp.firePressed : inp.fire) && !this.reloading && this.fireCd <= 0 && !this.sprint && !this.switchT) {
         if (this.mag > 0) this.fire(at); else if (inp.firePressed) sfx.click();
       }
-    } else { // RPG
+    } else if (this.weapon === 'rpg') { // RPG
       if (this.rpgReload > 0) { this.rpgReload -= dt; if (this.rpgReload <= 0) { this.rpgReload = 0; this.rpgLoaded = 1; this.rpgAmmo--; } }
       if (!this.rpgLoaded && !this.rpgReload && this.rpgAmmo > 0 && this.fireCd <= -0.5) { this.rpgReload = 2.2; sfx.reload(); }
       if (inp.firePressed && this.rpgLoaded && !this.sprint && !this.switchT) {
@@ -171,11 +217,11 @@ export class Player {
   }
 
   fire(at) {
-    const game = this.game; this.mag--; this.fireCd = 0.08; this.shots++; this.inCoverTime = 0;
+    const game = this.game, W = this.wdef; this.mag--; this.fireCd = W.rof; this.shots++; this.inCoverTime = 0;
     game.noiseAt = this.pos.clone(); game.noiseT = 0.3;
     if (this.vm.cur !== 'Fire') this.vm.play('Fire', { fade: 0.05, speed: 1 });
     const e = this.eye(), f = this.forward();
-    let spread = (this.ads ? 0.35 : 1.6) + this.spreadK * (this.ads ? 0.8 : 2.2) + (this.speed2d > 1 ? (this.ads ? 0.6 : 2) : 0) + (this.airborne ? 3 : 0);
+    let spread = (this.ads ? W.adsS : W.hip) + this.spreadK * (this.ads ? 0.8 : 2.2) + (this.speed2d > 1 ? (this.ads ? 0.6 : 2) : 0) + (this.airborne ? 3 : 0);
     if (this.crouch) spread *= 0.7;
     const sr = spread * Math.PI / 180 * Math.sqrt(Math.random()), sa = Math.random() * Math.PI * 2;
     const right = this.rightVec(), up = V().crossVectors(right, f);
@@ -196,26 +242,30 @@ export class Player {
     const hitPos = e.clone().addScaledVector(dir, bestT);
     if (best) {
       this.hits++; if (best.head) this.heads++;
-      const killed = best.en.damage(best.head ? 100 : 34, this.pos, game);
+      const killed = best.en.damage(best.head ? (W.head || 100) : W.dmg, this.pos, game);
       game.hud.hitmarker(killed, best.head); killed ? sfx.kill() : sfx.hit();
       game.fx.impact(hitPos, dir.clone().negate());
       if (killed) { this.kills++; game.onKill(best.en, best.head); }
-    } else if (bestT < 200) game.fx.impact(hitPos, dir.clone().negate());
+    } else if (bestT < 200) {
+      game.fx.impact(hitPos, dir.clone().negate());
+      for (const v of game.vehicles || []) if (v.team === 'enemy' && v.active && !v.dead && v.box.distanceToPoint(hitPos) < 0.2) { if (W.veh) { v.damage(W.veh, game, true); game.hud.hitmarker(v.dead, false); } break; }
+    }
     // effects
     const mw = this.vmMuzzleWorld(); game.fx.tracer(mw, hitPos); game.fx.light.position.copy(e); game.fx.light.intensity = 3; game.fx.lightT = 0.04;
     this.flashT = 0.045; this.flash.material.rotation = Math.random() * 6.28;
-    sfx.m4();
+    if (this.weapon === 'ak') sfx.ak(4, 0); else if (this.weapon === 'amr') sfx.sniper(); else if (this.weapon === 'magnum') sfx.pistol(); else sfx.m4();
+    if (W.scope) game.shake = Math.max(game.shake, 0.15);
     this.recoil = 1; this.kick = 1; this.spreadK = Math.min(1, this.spreadK + 0.18);
-    this.pitch += (this.ads ? 0.006 : 0.009) * (0.8 + Math.random() * 0.4); this.yaw += (Math.random() - 0.5) * 0.006;
+    this.pitch += W.recoil * (this.ads ? 0.7 : 1) * (0.8 + Math.random() * 0.4); this.yaw += (Math.random() - 0.5) * 0.006;
   }
-  rpgMuzzleWorld() { return this.rpg.localToWorld(V().set(0, 0, -0.9)); }
+  rpgMuzzleWorld() { return this.rpg.localToWorld(V().set(0, 0, -0.8)); }
   vmMuzzleWorld() { // muzzle of the viewmodel, converted into world space for tracers
     const u = this.vm.rifle.userData; return this.vm.rifle.localToWorld(V().set(0, u.h - 2, u.muzzle));
   }
   updateCamera(dt) {
     const e = this.eye(); this.cam.position.copy(e);
     this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    const fov = THREE.MathUtils.lerp(74, this.weapon === 'rpg' ? 52 : 56, this.adsK); if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
+    const fov = THREE.MathUtils.lerp(74, this.weapon === 'rpg' ? 52 : this.wdef.scope ? 16 : 56, this.adsK); if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
     if (this.game.shake > 0) { this.cam.position.x += (Math.random() - 0.5) * this.game.shake * 0.15; this.cam.position.y += (Math.random() - 0.5) * this.game.shake * 0.15; }
     this.cam.updateMatrixWorld();
     // viewmodel: hip position -> ADS position, plus bob / kick / sway
@@ -234,7 +284,7 @@ export class Player {
     this.vm.root.position.copy(target).sub(sightRoot);
     this.vmRoot.updateMatrixWorld(true);
     // RPG viewmodel placement
-    const isR = this.weapon === 'rpg'; this.vm.root.visible = !isR && !this.switchT; this.rpg.visible = isR && !this.switchT;
+    const isR = this.weapon === 'rpg'; this.vm.root.visible = !isR && this.weapon !== 'none' && !this.switchT && !(this.wdef.scope && this.adsK > 0.85); this.rpg.visible = isR && !this.switchT;
     if (isR) {
       const rh = new THREE.Vector3(0.2, -0.19, -0.4), ra = new THREE.Vector3(0.085, -0.105, -0.36); const t = rh.lerp(ra, this.adsK);
       t.y -= (this.rpgReload > 0 ? Math.sin(Math.min(1, this.rpgReload / 2.2) * Math.PI) * 0.25 : 0) + (this.sprint ? 0.08 : 0);

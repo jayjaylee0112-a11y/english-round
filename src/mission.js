@@ -3,16 +3,17 @@ import * as THREE from 'three';
 import { Enemy } from './enemy.js';
 import { heightAt, rayWorld, segmentHitsBox, hasLOS, HILL } from './world.js';
 import { makeAbrams, makeAPC, makeEnemyTank } from './vehicles.js';
-import { toon } from './assets.js';
+import { toon, gunModel } from './assets.js';
+import { WEAPONS } from './player.js';
 import { sfx } from './audio.js';
 
 const V3 = (x, z, y) => new THREE.Vector3(x, y ?? heightAt(x, z), z);
 
 // [x, z, yaw, extra cfg]
 const ZONES = {
-  0: [[-25.5, 9.4, 0.5, { accuracy: 1.0, name: '북한군 기관총수' }], [-22.4, 6.4, 0.9, {}], [-12, -3.2, 0.2, {}], [-8, -8.6, 0.3, { name: '북한군 분대장' }],
+  0: [[-25.5, 9.4, 0.5, { accuracy: 1.0, name: '북한군 기관총수', drop: 'm249' }], [-22.4, 6.4, 0.9, {}], [-12, -3.2, 0.2, {}], [-8, -8.6, 0.3, { name: '북한군 분대장' }],
       [13, -8.2, -0.3, {}], [16, -14, -0.5, {}], [-5, -17.2, 0, {}], [5, -21, 0.2, {}]],
-  2: [[-10, -58.2, 0, {}], [-1, -58.6, 0, {}], [24, -41.4, 0, { accuracy: 1.25, name: '북한군 저격수' }], [27.4, -44, -0.8, {}]],
+  2: [[-10, -58.2, 0, {}], [-1, -58.6, 0, {}], [24, -41.4, 0, { accuracy: 1.25, name: '북한군 저격수', drop: 'amr' }], [27.4, -44, -0.8, {}]],
   3: [[-8, -82.3, 0, {}], [0.5, -82.7, 0, { name: '북한군 소대장' }], [8.5, -82.3, 0, {}], [-11.5, -86.5, 0.6, {}], [0, -92.6, 0, { accuracy: 1.1 }]],
   wave: [[-12, -106, 0, {}], [12, -106, 0, {}], [-4, -108, 0, {}], [4, -108, 0, {}]],
 };
@@ -37,6 +38,7 @@ export class Mission {
     for (const v of g.vehicles || []) { g.scene.remove(v.root); g.scene.remove(v.glint); const i = g.colliders.indexOf(v.box); if (i >= 0) g.colliders.splice(i, 1); }
     for (const p of this.pickups || []) g.scene.remove(p.group);
     for (const r of g.rockets || []) g.scene.remove(r.mesh);
+    for (const d of this.drops || []) g.scene.remove(d.obj); this.drops = [];
     if (g.fx.smoke) for (let i = g.fx.dynStart; i < g.fx.smoke.sources.length; i++) g.fx.smoke.sources[i].set(0, -500, 0);
     g.enemies = []; g.rockets = []; this.dormant = [];
     for (const [zone, list] of Object.entries(ZONES)) for (const [x, z, yaw, extra] of list) {
@@ -55,6 +57,8 @@ export class Mission {
     g.vehicles = [g.ally, this.apc, this.tank];
     // pickups
     this.pickups = PICKUPS.map(p => this.makePickup(p));
+    // weapons lying around the map
+    for (const [type, x, z] of [['ar15', 7.5, 29.5], ['magnum', -14.5, -8.5], ['ar15', 15, -15]]) this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z));
     this.phase = -1; this.capture = 0; this.waveSent = false; this.cp = null; this.done = false;
     this.nextPhase();
   }
@@ -111,8 +115,11 @@ export class Mission {
     for (const k of this.pickups) {
       if (k.taken) continue; k.cd = Math.max(0, k.cd - dt); k.label.visible = k.cd === 0; k.label.position.y = 1.6 + Math.sin(g.elapsed * 3) * 0.08;
       if (k.cd === 0 && p.alive && Math.hypot(p.pos.x - k.x, p.pos.z - k.z) < 1.9 && Math.abs(p.pos.y - k.pos.y) < 2) {
-        if (k.kind === 'rpg') { k.taken = true; g.scene.remove(k.group); p.hasRPG = true; p.rpgAmmo += 3; p.rpgLoaded = 1; p.weapon = 'rpg'; p.switchT = 0.45; g.hud.banner('RPG-7 획득', '2 키 또는 Q 로 무기 전환'); }
-        else { k.cd = 25; p.reserve = Math.min(240, p.reserve + 90); p.grenades = Math.min(4, p.grenades + 2); if (p.hasRPG) p.rpgAmmo = Math.min(6, p.rpgAmmo + 2); g.hud.toast('탄약 보급'); }
+        if (k.kind === 'rpg') {
+          const slot = p.addItem({ type: 'rpg', mag: 1, reserve: 3 }, true);
+          if (slot < 0) { g.hud.toast('인벤토리가 가득 찼어요 — X 키로 무기를 버리세요'); k.cd = 2; continue; }
+          k.taken = true; g.scene.remove(k.group); g.hud.banner('RPG-7 획득', `${slot + 1}번 칸에 저장 — 숫자 키로 무기 전환`);
+        } else { k.cd = 25; this.refill(90, 2); p.grenades = Math.min(4, p.grenades + 2); g.hud.toast('탄약 보급'); }
         sfx.pickup();
       }
     }
@@ -134,6 +141,39 @@ export class Mission {
     }
   }
 
+  refill(rounds, rockets, minRes = 0) {
+    const p = this.g.player; p.saveCur();
+    for (const w of p.inv) { if (!w) continue; const d = WEAPONS[w.type];
+      if (w.type === 'rpg') { w.reserve = Math.min(d.maxRes, Math.max(minRes ? 2 : 0, w.reserve + rockets)); if (minRes) w.mag = 1; }
+      else { w.reserve = Math.min(d.maxRes, Math.max(minRes, w.reserve + rounds)); if (minRes) w.mag = d.mag; } }
+    p.loadCur();
+  }
+  // ---------- dropped guns (can be picked up into the 8-slot inventory) ----------
+  addEnemyDrop(obj, special) {
+    if (special) { const p = obj.getWorldPosition(new THREE.Vector3()); this.g.scene.remove(obj); this.spawnDrop({ type: special, mag: WEAPONS[special].mag, reserve: WEAPONS[special].mag * 2 }, p); return; }
+    this.drops.push({ type: 'ak', mag: 10 + Math.floor(Math.random() * 21), reserve: 30 + Math.floor(Math.random() * 61), obj, enemy: true });
+    const en = this.drops.filter(d => d.enemy); if (en.length > 14) { const old = en[0]; this.g.scene.remove(old.obj); this.drops.splice(this.drops.indexOf(old), 1); }
+  }
+  spawnDrop(item, pos) {
+    let obj;
+    if (item.type === 'rpg') { obj = new THREE.Group(); const mt = toon(0x55603d); this.g.assets.rpgScene.traverse(o => { if (o.isMesh) obj.add(new THREE.Mesh(o.geometry, mt)); }); obj.rotation.x = Math.PI / 2; }
+    else { obj = gunModel(this.g.assets, item.type); obj.scale.setScalar(0.01); obj.rotation.set(0, Math.random() * 6, Math.PI / 2); }
+    obj.position.set(pos.x, heightAt(pos.x, pos.z) + 0.07, pos.z); this.g.scene.add(obj);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.g.fx.glowTex, color: 0xffd060, transparent: true, depthWrite: false, opacity: 0.35 })); glow.scale.setScalar(1.2); obj.add(glow); glow.scale.divide(obj.scale);
+    this.drops.push({ ...item, obj });
+  }
+  nearestDrop(pos) {
+    let best = null, bd = 2.1;
+    for (const d of this.drops) { const o = d.obj.position; const dist = Math.hypot(o.x - pos.x, o.z - pos.z); if (dist < bd && Math.abs(o.y - pos.y) < 1.6) { bd = dist; best = d; } }
+    return best;
+  }
+  takeDrop(d) {
+    const g = this.g, p = g.player;
+    const slot = p.addItem({ type: d.type, mag: d.mag, reserve: d.reserve });
+    if (slot < 0) { g.hud.toast('인벤토리가 가득 찼어요 — X 키로 무기를 버리세요'); return; }
+    g.scene.remove(d.obj); this.drops.splice(this.drops.indexOf(d), 1); sfx.pickup();
+    g.hud.toast(`${WEAPONS[d.type].name} 획득 → ${slot + 1}번 칸`);
+  }
   // ---------- weapons shared by everyone ----------
   fireRocket(from, dir, owner) {
     const g = this.g; const mesh = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.35, 6), toon(0x5b6b3a)); mesh.position.copy(from); g.scene.add(mesh);
@@ -190,8 +230,8 @@ export class Mission {
     const g = this.g, p = g.player, cp = this.cp;
     for (const r of g.rockets) g.scene.remove(r.mesh); g.rockets = [];
     for (const gr of g.grenades) g.scene.remove(gr.mesh); g.grenades = [];
-    Object.assign(p, { hp: 100, alive: true, reloading: 0, vy: 0, mag: 30, reserve: Math.max(p.reserve, 120), grenades: Math.max(p.grenades, 2) });
-    if (p.hasRPG) { p.rpgAmmo = Math.max(p.rpgAmmo, 2); p.rpgLoaded = 1; p.rpgReload = 0; }
+    Object.assign(p, { hp: 100, alive: true, reloading: 0, rpgReload: 0, vy: 0, grenades: Math.max(p.grenades, 2) });
+    this.refill(0, 0, 120);
     p.pos.copy(cp.pos); p.y = cp.y; p.yaw = cp.yaw; p.pitch = 0; p.vel.set(0, 0, 0);
     // enemies that pushed close to the checkpoint fall back a little
     for (const e of g.enemies) if (!e.dead && e.pos.distanceTo(cp.pos) < 14) { e.state = 'seekCover'; e.cover = null; }

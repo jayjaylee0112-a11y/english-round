@@ -216,6 +216,18 @@ export function makeAPC(game, assets, pos, yaw, path, active) {
   return new EnemyAPC(game, { kind: 'apc', team: 'enemy', hull, turret: pivot, muzzleLocal: new THREE.Vector3(0, (tb.min.y + tb.max.y) / 2 + 0.1, tb.max.z), pos, yaw, path, loop: true, speed: 4, turnRate: 0.9, turretRate: 2.2, hp: 60, active, name: '적 장갑차' });
 }
 export function makeEnemyTank(game, pos, yaw, active) {
+  const sc = game.assets.t90;
+  if (sc) { // T-90 model
+    const hullN = sc.getObjectByName('Hull'), turN = sc.getObjectByName('Turret');
+    const hull = bake(hullN, 0x4f5838); const tur = bake(turN, 0x56603e);
+    const pivot = new THREE.Group(); pivot.position.copy(turN.position); pivot.add(tur);
+    const p = tur.geometry.attributes.position; let maxZ = -1e9; for (let i = 0; i < p.count; i++) maxZ = Math.max(maxZ, p.getZ(i));
+    let ys = 0, n = 0; for (let i = 0; i < p.count; i++) if (p.getZ(i) > maxZ - 0.6) { ys += p.getY(i); n++; }
+    const tb = new THREE.Box3().setFromObject(tur);
+    const starM = new THREE.MeshToonMaterial({ map: starTex(), gradientMap: toonRamp });
+    for (const s of [-1, 1]) { const st = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), starM); st.position.set(s * (tb.max.x - 0.08), (tb.min.y + tb.max.y) / 2, -0.6); st.rotation.y = s * Math.PI / 2; pivot.add(st); }
+    return new EnemyTank(game, { kind: 'tank', team: 'enemy', hull, turret: pivot, muzzleLocal: new THREE.Vector3(0, ys / n, maxZ), pos, yaw, path: [], hp: 100, turretRate: 0.45, active, name: '적 전차 T-90' });
+  }
   const { hullG, turretG, barrelG } = buildEnemyTank();
   const pivot = new THREE.Group(); pivot.position.set(-0.2, 1.65, 0.3); pivot.add(turretG);
   const t = new EnemyTank(game, { kind: 'tank', team: 'enemy', hull: hullG, turret: pivot, muzzleLocal: new THREE.Vector3(0, 0.42, 6), pos, yaw, path: [], hp: 100, turretRate: 0.45, active, name: '적 전차' });

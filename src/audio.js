@@ -40,6 +40,8 @@ export const sfx = {
   click() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.04, 5000, 2, 0.25, 'highpass'); },
   reload() { if (!ok()) return; const t = ctx.currentTime; noise(t + 0.3, 0.05, 2500, 3, 0.3, 'bandpass'); noise(t + 1.2, 0.06, 1800, 3, 0.35, 'bandpass'); noise(t + 1.9, 0.08, 3000, 3, 0.4, 'bandpass'); },
   hurt() { if (!ok()) return; const t = ctx.currentTime; thump(t, 90, 50, 0.25, 0.5); noise(t, 0.1, 600, 1, 0.2); },
+  sniper() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.6, 2200, 0.6, 0.8); noise(t, 1.2, 500, 0.5, 0.5); thump(t, 120, 35, 0.4, 0.8); },
+  pistol() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.25, 2600, 0.8, 0.6); thump(t, 160, 50, 0.2, 0.55); },
   cannon(dist = 20) { if (!ok()) return; const t = ctx.currentTime; const k = Math.max(0.15, 1 - dist / 120); noise(t, 0.9, 900, 0.5, 0.9 * k); thump(t, 90, 28, 0.7, 1.0 * k); },
   rocket() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.5, 1400, 0.8, 0.6); thump(t, 120, 50, 0.3, 0.5); },
   objective() { if (!ok()) return; const t = ctx.currentTime; for (const [d, f] of [[0, 660], [0.12, 880], [0.24, 1100]]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
