@@ -28,11 +28,13 @@ function thump(t0, f0, f1, dur, gain) {
   o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.02);
 }
 const ok = () => ctx && audio.enabled;
+let bT = 0, bN = 0; const budget = () => { const n = performance.now(); if (n - bT > 70) { bT = n; bN = 0; } return ++bN <= 3; };
 
 export const sfx = {
   m4() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.16, 3200, 0.7, 0.55); noise(t, 0.35, 700, 0.5, 0.35); thump(t, 140, 45, 0.18, 0.5); },
-  ak(dist = 20, pan = 0) { if (!ok()) return; const t = ctx.currentTime; const k = Math.max(0.06, 1 - dist / 90);
+  ak(dist = 20, pan = 0) { if (!ok() || (dist > 6 && !budget())) return; const t = ctx.currentTime; const k = Math.max(0.06, 1 - dist / 90);
     noise(t, 0.22, 1800 * k + 400, 0.6, 0.5 * k, 'lowpass', pan); thump(t, 110, 40, 0.2, 0.3 * k); },
+  m4far(dist = 20, pan = 0) { if (!ok() || !budget()) return; const t = ctx.currentTime; const k = Math.max(0.05, 1 - dist / 90); noise(t, 0.14, 2900, 0.7, 0.42 * k, 'lowpass', pan); thump(t, 130, 45, 0.14, 0.3 * k); },
   hit() { if (!ok()) return; const t = ctx.currentTime; const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 1800;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.06); },
   kill() { if (!ok()) return; const t = ctx.currentTime; for (const [d, f] of [[0, 1400], [0.07, 2100]]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
@@ -51,3 +53,15 @@ export const sfx = {
   whiz(pan) { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.12, 4000, 6, 0.12, 'bandpass', pan); },
   pin() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.05, 6000, 4, 0.2, 'bandpass'); },
 };
+
+// looping wind (airdrop): level 0..1, brightness 0..1
+let wind = null;
+export function setWind(level, bright = 0.5) {
+  if (!ctx) return;
+  if (!wind) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.7; const g = ctx.createGain(); g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(master); src.start(); wind = { src, f, g };
+  }
+  const t = ctx.currentTime; wind.g.gain.setTargetAtTime(level * 0.5, t, 0.15); wind.f.frequency.setTargetAtTime(300 + bright * 2400, t, 0.2);
+}

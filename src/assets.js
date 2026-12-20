@@ -18,7 +18,7 @@ export const GUNS = {
   ar15: { file: 'ar15.glb', scale: 100, grip: [-0.212, -0.046, 0], flip: false, h: 8.3, muzzle: 67, sight: [16.6, 44], name: 'AR-15', color: 0x26282b },
   m249: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'M249', color: 0x303234 },
   amr: { file: 'amr.glb', scale: 100, grip: [-0.39, -0.058, 0], flip: false, h: 7.2, muzzle: 111, sight: [16, 22], name: '대물 저격총', color: 0x5d5c4a },
-  magnum: { file: 'magnum.glb', scale: 100, grip: [-0.104, -0.023, 0], flip: false, h: 6.9, muzzle: 25, sight: [10.8, 23], name: '.357 매그넘', color: 0x9aa0a8 },
+  magnum: { file: 'magnum.glb', scale: 100, grip: [-0.104, -0.023, 0], flip: false, h: 6.9, muzzle: 25, sight: [10.8, 23], name: '.357 매그넘', color: 0x4c5058 },
 };
 
 function drawTaegukgi() {
@@ -40,6 +40,13 @@ function drawTaegukgi() {
   }
   return c;
 }
+function drawUsFlag() {
+  const c = document.createElement('canvas'); c.width = 190; c.height = 100; const g = c.getContext('2d');
+  for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#fff' : '#b22234'; g.fillRect(0, i * 100 / 13, 190, 100 / 13 + 1); }
+  g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, 76, 54); g.fillStyle = '#fff';
+  for (let r = 0; r < 5; r++) for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(7 + k * 12.5 + (r % 2) * 6, 6 + r * 10.5, 2.2, 0, 7); g.fill(); }
+  return c;
+}
 function drawNkFlag() {
   const c = document.createElement('canvas'); c.width = 400; c.height = 200; const g = c.getContext('2d');
   g.fillStyle = '#024fa2'; g.fillRect(0, 0, 400, 200); g.fillStyle = '#fff'; g.fillRect(0, 34, 400, 132);
@@ -57,12 +64,14 @@ function roundEmblem(img) {
   g.beginPath(); g.arc(128, 128, 125, 0, 7); g.clip(); g.drawImage(img, 0, 0, 256, 256); return c;
 }
 
-export async function loadAssets(onProgress) {
+export async function loadAssets(onProgress, opts = {}) {
   const gl = new GLTFLoader();
-  const files = ['soldier.glb', 'soldier_lo.glb', 'soldier_vlo.glb', 'm4.glb', 'ak.glb', 'abrams.glb', 'v07.glb', 't90.glb', 'ar15.glb', 'm249.glb', 'amr.glb', 'magnum.glb', 'rpg.glb', 'grenade.glb'];
+  const files = ['soldier.glb', 'soldier_lo.glb', 'soldier_vlo.glb', 'm4.glb', 'ak.glb', opts.lowTanks ? 'abrams_lo.glb' : 'abrams.glb', 'v07.glb', opts.lowTanks ? 't90_lo.glb' : 't90.glb', 'ar15.glb', 'm249.glb', 'amr.glb', 'magnum.glb', 'rpg.glb', 'grenade.glb', 'slingshot.glb', 'm4_lo.glb', 'ak_lo.glb', 'ar15_lo.glb'];
+  if (opts.map3) files.push('c17.glb', 'parachute.glb', 'nvg.glb');
   const done = {}; let n = 0;
   const loadOne = f => new Promise((res, rej) => gl.load((window.ASSET_URLS && window.ASSET_URLS[f]) || ('assets/' + f), g => { n++; onProgress && onProgress(n / (files.length + 1)); res(g); }, undefined, rej));
-  const [hi, lo, vlo, m4, ak, abrams, v07, t90, ar15, m249, amr, magnum, rpg, grenade] = await Promise.all(files.map(loadOne));
+  const all = await Promise.all(files.map(loadOne)); const [hi, lo, vlo, m4, ak, abrams, v07, t90, ar15, m249, amr, magnum, rpg, grenade, slingshot, m4lo, aklo, ar15lo] = all;
+  if (opts.map3) { done.c17 = all[18].scene; done.parachute = all[19].scene; done.nvg = all[20].scene; }
   const emblemImg = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'assets/nk_emblem.png'; });
   onProgress && onProgress(1);
 
@@ -74,7 +83,7 @@ export async function loadAssets(onProgress) {
       for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
     }
   }
-  done.clips = clips; done.gunScenes = { m4: m4.scene, ak: ak.scene, ar15: ar15.scene, m249: m249.scene, amr: amr.scene, magnum: magnum.scene }; done.rpgScene = rpg.scene; done.grenadeScene = grenade.scene; done.emblemImg = emblemImg;
+  done.clips = clips; done.gunScenes = { m4_lo: m4lo.scene, ak_lo: aklo.scene, ar15_lo: ar15lo.scene, m4: m4.scene, ak: ak.scene, ar15: ar15.scene, m249: m249.scene, amr: amr.scene, magnum: magnum.scene }; done.rpgScene = rpg.scene; done.grenadeScene = grenade.scene; done.slingshot = slingshot.scene; done.emblemImg = emblemImg;
   done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; done.abrams = abrams.scene; done.v07 = v07.scene; done.t90 = t90.scene;
   return done;
 }
@@ -89,9 +98,9 @@ function toonify(root, tint) {
   });
 }
 
-export function gunModel(assets, kind) {
+export function gunModel(assets, kind, low = false) {
   const spec = GUNS[kind];
-  const g = assets.gunScenes[kind].clone(true);
+  const g = (low && assets.gunScenes[kind + '_lo'] || assets.gunScenes[kind]).clone(true);
   const metal = toon(0x2a2c30), metal2 = toon(0x3e4248), wood = toon(0x8a4f26), mats = {};
   const woodParts = /Foregrip|Stock_low|StockButt|Grip_low/;
   g.updateMatrixWorld(true);
@@ -142,16 +151,17 @@ function attachPatch(root, side, canvas, h, round, along = 0.45) {
 }
 
 // Build a template soldier (cm units, at origin) for a side, with rifle + patches
-export function buildTemplate(assets, side, detail) {
+export function buildTemplate(assets, side, detail, lowGun = false) {
   const root = SkeletonUtils.clone(assets.meshes[detail] || assets.meshes.hi);
-  toonify(root, side === 'rok' ? 0xffffff : 0xb89a62);
+  toonify(root, side === 'rok' ? 0xffffff : side === 'us' ? 0xe2cfa4 : 0xb89a62);
   // calibrate in the aiming-idle pose
   const mixer = new THREE.AnimationMixer(root);
   mixer.clipAction(assets.clips.Idle).play(); mixer.setTime(0); root.updateMatrixWorld(true);
   if (side === 'rok') attachPatch(root, 1, drawTaegukgi(), 5.2, false);
+  else if (side === 'us') attachPatch(root, 1, drawUsFlag(), 4.6, false);
   else { attachPatch(root, 1, roundEmblem(assets.emblemImg), 7.5, true); attachPatch(root, -1, drawNkFlag(), 3.6, false); }
   const R = palm(root, 'Right'), L = palm(root, 'Left');
-  const rifle = gunModel(assets, side === 'rok' ? 'm4' : 'ak'); const h = rifle.userData.h;
+  const rifle = gunModel(assets, side === 'nk' ? 'ak' : side === 'us' ? 'ar15' : 'm4', lowGun); const h = rifle.userData.h;
   let up = new THREE.Vector3(0, 1, 0); const f = new THREE.Vector3();
   for (let i = 0; i < 4; i++) { f.copy(L).sub(R.clone().addScaledVector(up, h - 3)).normalize(); const sd = new THREE.Vector3().crossVectors(up, f).normalize(); up = new THREE.Vector3().crossVectors(f, sd); }
   const sd = new THREE.Vector3().crossVectors(up, f).normalize();

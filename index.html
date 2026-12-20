@@ -20,6 +20,8 @@
   /* ---------- screens ---------- */
   .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 20;
     background: radial-gradient(ellipse at 30% 20%, rgba(80,40,30,.35), transparent 60%), linear-gradient(180deg, rgba(10,12,15,.55), rgba(10,12,15,.92)); }
+  .screen { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 24px 0; box-sizing: border-box; }
+  .screen > .card { margin: auto; }
   .card { width: min(920px, 92vw); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--red); padding: 28px 32px; backdrop-filter: blur(6px); }
   h1 { margin: 0; font-size: clamp(30px, 5vw, 52px); font-weight: 900; letter-spacing: -1px; line-height: 1.05; }
   h1 small { display: block; font-size: 14px; letter-spacing: 4px; color: var(--red); font-weight: 800; margin-bottom: 6px; }
@@ -98,7 +100,7 @@
   @keyframes blink { to { opacity: .3; } }
   #objective.flash { animation: objf 1.2s; } @keyframes objf { 0%,40% { background: rgba(255,207,90,.35); } }
   #objText { display: block; max-width: 360px; }
-  .feedItem .ally { color: #9fe07a; }
+  .feedItem .ally { color: #9fe07a; } .feedItem.lost { background: rgba(70,20,20,.7); }
   #tankWarn { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); color: #ff6a55; font-size: 18px; display: none; animation: blink .3s infinite alternate; background: rgba(0,0,0,.45); padding: 6px 14px; }
   #banner { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -10px); text-align: center; opacity: 0; transition: opacity .3s, transform .3s; }
   #banner.show { opacity: 1; transform: translate(-50%, 0); }
@@ -131,11 +133,20 @@
   #fps { position: absolute; right: 8px; top: 64px; font: 600 11px monospace; color: #9f9; }
   #pauseHint { position: absolute; left: 22px; top: 112px; font-size: 11px; color: rgba(255,255,255,.55); }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } #compass { display: none; } }
+
+  #cloudFade { position: fixed; inset: 0; background: #b9c3d2; opacity: 0; pointer-events: none; z-index: 3; transition: opacity .1s; }
+  #altMeter { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); font: 800 22px/1.2 system-ui, sans-serif; color: #e8f0ff; text-shadow: 0 2px 6px #000; display: none; letter-spacing: .5px; }
+  #dropHint { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); font: 700 18px system-ui, sans-serif; color: #fff; text-shadow: 0 2px 6px #000; display: none; background: rgba(0,0,0,.35); padding: 8px 14px; border-radius: 8px; }
+  #nvgOverlay { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 2; background: radial-gradient(ellipse 58vw 46vh at 50% 50%, transparent 72%, rgba(0,0,0,.92) 100%); }
+  body.nvgOn #nvgOverlay { display: block; }
+  body.nvgOn #game canvas { filter: grayscale(1) brightness(1.9) sepia(1) hue-rotate(58deg) saturate(3.2) contrast(1.15); }
+  #nvgOverlay .grain { position: absolute; inset: 0; opacity: .12; background: repeating-linear-gradient(0deg, rgba(255,255,255,.25) 0 1px, transparent 1px 3px); }
 </style>
 </head>
 <body>
 <div id="game"></div>
 
+<div id="cloudFade"></div><div id="nvgOverlay"><div class="grain"></div></div>
 <div id="hud" class="hidden">
   <div id="vignette"></div>
   <div id="objective"><small id="objStep">작전 목표 1/4</small><span id="objText"></span></div>
@@ -151,6 +162,7 @@
   <div id="nadeWarn">⚠ 수류탄!</div>
   <div id="tankWarn">⚠ 적 전차가 당신을 조준 중! 엄폐하라</div>
   <div id="banner"></div><div id="toast"></div>
+  <div id="altMeter"></div><div id="dropHint"></div>
   <div id="marker"><i></i><span id="markerDist"></span></div>
   <div id="boss"><div id="bossName"></div><div class="bossBar"><div id="bossFill"></div></div></div>
   <div id="capture"><div id="capText"></div><div class="capBar"><div id="capFill"></div></div></div>
@@ -164,14 +176,14 @@
 </div>
 
 <div id="loading" class="screen"><div class="card">
-  <h1><small>PLAY TEST · 1</small>연천 전방 진지</h1>
+  <h1><small>PLAY TEST · 3</small>야간 강하 작전</h1>
   <div class="sub" id="loadMsg">군인, 총, 맵을 불러오는 중…</div>
   <div class="bar"><div id="loadBar"></div></div>
 </div></div>
 
 <div id="menu" class="screen hidden"><div class="card">
-  <h1><small>PLAY TEST · 1</small>연천 전방 진지</h1>
-  <div class="sub">대한민국 특전사로서 아군 전차와 함께 북쪽으로 진격하세요. 89고지와 폐허 마을 → 적 장갑차 → 적 전차 → 147고지 점령까지 4단계 작전입니다. 화면의 ◆ 표시가 목표 위치예요. 죽으면 체크포인트에서 다시 시작할 수 있어요.</div>
+  <h1><small>PLAY TEST · 3</small>야간 강하 작전</h1>
+  <div class="sub">C-17 수송기에서 야간 강하! <b>/</b> 키로 낙하산을 펴지 않으면 추락사해요. 착지하면 권총 한 자루뿐 — 집·벙커·전차 잔해에서 무기를 파밍하세요. 양쪽 공장에서 병사가 끝없이 나옵니다. 참호 → 산악 → A고지 → B고지에 있는 <b>북한군 공장 코어 3개</b>를 모두 부수면 승리 (가는 길의 초록 신호등 = 체크포인트), 국군 기지 코어가 부서지면 패배예요. 안개가 짙으니 <b>/</b> 키로 야간투시경을 쓰세요 (저격총 조준경은 더 멀리 보여요).</div>
   <div class="cols">
     <div class="box"><h3>조작법</h3><div class="keys">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>이동</span>
@@ -187,6 +199,8 @@
       <span><kbd>Shift</kbd></span><span>달리기</span>
       <span><kbd>C</kbd> / <kbd>Ctrl</kbd></span><span>앉기</span>
       <span><kbd>Space</kbd></span><span>점프</span>
+      <span><kbd>E</kbd> (전차 옆)</span><span>아군 전차 탑승·하차</span>
+      <span><kbd>/</kbd></span><span>낙하산 펼치기 (강하 중) · 야간투시경 (착지 후)</span>
     </div></div>
     <div class="box"><h3>설정</h3>
       <div class="row">그래픽 품질 <select id="optQuality"><option value="low">저 (기본·크롬북)</option><option value="medium">중</option><option value="high">고</option></select></div>
@@ -209,7 +223,7 @@
 
 <div id="end" class="screen hidden"><div class="card">
   <div id="endTitle"></div><div id="endStats"></div>
-  <button class="btn" id="btnCheckpoint">체크포인트에서 계속</button> <button class="btn ghost" id="btnAgain">메인 메뉴</button>
+  <button class="btn" id="btnCheckpoint">체크포인트에서 재투입</button> <button class="btn ghost" id="btnAgain">메인 메뉴</button>
 </div></div>
 
 <script>window.ASSET_URLS = {};</script>

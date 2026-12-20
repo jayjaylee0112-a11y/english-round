@@ -2,6 +2,11 @@
 import * as THREE from 'three';
 import { toon, toonRamp } from './assets.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { height2, colorAt2, gridLines, layout2, BOUNDS2 } from './world2.js';
+import { height3, BOUNDS3 } from './world3.js';
+
+export const MAPSTATE = { id: 1 };
+export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); }
 
 export const BOUNDS = { minX: -40, maxX: 40, minZ: -110, maxZ: 46 };
 // hills: 89고지 (west), 112고지 (east), 147고지 (objective), plus the berm the enemy tank hides behind
@@ -14,7 +19,8 @@ const sstep = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 
 // ---------- terrain height (analytic, used by everything that stands on the ground) ----------
 export const roadX = z => 3 + Math.sin(z * 0.05) * 2;
-export function heightAt(x, z) {
+export function heightAt(x, z) { return MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
+function height1(x, z) {
   let h = 0;
   for (const H of HILLS) { const hr = Math.hypot((x - H.x) / H.sx, z - H.z); if (hr < H.flat + H.slope) h += H.top * sstep(1 - (hr - H.flat) / H.slope); }
   for (const [cx, cz, R] of CRATERS) {
@@ -54,7 +60,7 @@ function signTexture(text) {
 
 export function buildWorld(scene, quality) {
   const colliders = [];
-  const R = rng(7);
+  const R = rng(7); const MAP2 = MAPSTATE.id === 2;
   const addBox = (mesh, pad = 0) => { mesh.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(mesh); b.min.x -= pad; b.min.z -= pad; b.max.x += pad; b.max.z += pad; colliders.push(b); return b; };
   const shadow = o => { o.castShadow = quality.shadows; o.receiveShadow = quality.shadows; return o; };
   const gy = heightAt;
@@ -71,7 +77,7 @@ export function buildWorld(scene, quality) {
   // ---------- sky ----------
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x5a7fa8) }, hor: { value: new THREE.Color(0xd6cdbb) }, sunDir: { value: new THREE.Vector3(0.45, 0.32, -0.8).normalize() } },
+    uniforms: { top: { value: new THREE.Color(MAPSTATE.id === 2 ? 0x56606c : 0x5a7fa8) }, hor: { value: new THREE.Color(MAPSTATE.id === 2 ? 0xaaa292 : 0xd6cdbb) }, sunDir: { value: new THREE.Vector3(0.45, 0.32, -0.8).normalize() } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 sunDir; varying vec3 vP;
       void main(){ float h = clamp(vP.y*1.6,0.,1.); vec3 c = mix(hor, top, pow(h,0.7));
@@ -83,7 +89,7 @@ export function buildWorld(scene, quality) {
   });
   skyMat.userData.outlineParameters = { visible: false };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMat); sky.renderOrder = -1; scene.add(sky);
-  scene.fog = new THREE.Fog(0xcdc6b6, 60, 330);
+  scene.fog = MAPSTATE.id === 2 ? new THREE.Fog(0x9d988b, 38, 250) : new THREE.Fog(0xcdc6b6, 60, 330);
 
   // ---------- ground: detailed inner terrain + coarse outer ring ----------
   const grassA = new THREE.Color(0x6b7a45), grassB = new THREE.Color(0x87915a), dirt = new THREE.Color(0x8a7a58), scorch = new THREE.Color(0x3d3a33), dust = new THREE.Color(0x9e9584), tmp = new THREE.Color();
@@ -101,25 +107,33 @@ export function buildWorld(scene, quality) {
     const pos = g.attributes.position, cols = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i); let h = heightAt(x, z);
-      if (inner && Math.abs(x) < 79 && z > -134 && z < 69) h -= 2.5; // outer ring hides under the inner terrain
-      pos.setY(i, h); const c = colorAt(x, z, h); cols.set([c.r, c.g, c.b], i * 3);
+      if (inner && (MAP2 ? Math.abs(x) < 64 && z > -139 && z < 59 : Math.abs(x) < 79 && z > -134 && z < 69)) h -= 2.5; // outer ring hides under the inner terrain
+      pos.setY(i, h); const c = MAP2 ? colorAt2(x, z) : colorAt(x, z, h); cols.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, groundMat); m.receiveShadow = quality.shadows; scene.add(m); return m;
   };
-  const ground = makeTerrain(160, 205, 0, -32.5, 100, 128, false);
+  const makeGrid = () => { // non-uniform grid (dense rows across trench lines)
+    const { xs, zs } = gridLines(); const nx = xs.length, nz = zs.length; const pos = new Float32Array(nx * nz * 3), cols = new Float32Array(nx * nz * 3);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = xs[i], z = zs[j], k = (j * nx + i) * 3; pos[k] = x; pos[k + 1] = heightAt(x, z); pos[k + 2] = z; const c = colorAt2(x, z); cols[k] = c.r; cols[k + 1] = c.g; cols[k + 2] = c.b; }
+    const idx = []; for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, groundMat); m.receiveShadow = quality.shadows; scene.add(m); return m;
+  };
+  const ground = MAP2 ? makeGrid() : makeTerrain(160, 205, 0, -32.5, 100, 128, false);
   const outer = makeTerrain(560, 560, 0, 0, 80, 80, true);
 
   // ---------- distant mountains ----------
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + R() * 0.2, r = 240 + R() * 90, h = 45 + R() * 70;
+  const NM = MAP2 ? 40 : 26;
+  for (let i = 0; i < NM; i++) {
+    const a = (i / NM) * Math.PI * 2 + R() * 0.2, r = (MAP2 ? 200 : 240) + R() * 90, h = 45 + R() * 70;
     const m = new THREE.Mesh(new THREE.ConeGeometry(55 + R() * 40, h, 7), toon(0x4d6150)); m.material.userData.outlineParameters = { visible: false };
     m.position.set(Math.cos(a) * r, h / 2 - 6, Math.sin(a) * r); m.rotation.y = R() * 3; scene.add(m);
   }
 
   // ---------- destroyed apartment blocks (backdrop, outside the fence) ----------
   const aptSpots = [[-76, -40, Math.PI / 2], [-78, 10, Math.PI / 2], [76, -60, -Math.PI / 2], [78, -5, -Math.PI / 2], [-45, -150, 0], [40, -152, 0]];
-  aptSpots.forEach(([x, z, ry], i) => {
+  if (!MAP2) aptSpots.forEach(([x, z, ry], i) => {
     const tex = apartmentTexture(101 + i); tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(2, 1);
     const face = toon(0xe4dcc8, { map: tex }), plain = M.conc2;
     const g = new THREE.Group(); const base = gy(x, z) - 1;
@@ -136,7 +150,7 @@ export function buildWorld(scene, quality) {
   });
 
   // ---------- fence on the north edge ----------
-  for (let x = BOUNDS.minX; x <= BOUNDS.maxX; x += 4) { const z = BOUNDS.minZ - 1.5; const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), M.metal); p.position.set(x, gy(x, z) + 1.1, z); scene.add(p); }
+  if (!MAP2) for (let x = BOUNDS.minX; x <= BOUNDS.maxX; x += 4) { const z = BOUNDS.minZ - 1.5; const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), M.metal); p.position.set(x, gy(x, z) + 1.1, z); scene.add(p); }
 
   // ---------- generic props (all placed on the terrain) ----------
   const bagGeo = new THREE.CapsuleGeometry(0.17, 0.5, 3, 8); bagGeo.rotateZ(Math.PI / 2); bagGeo.scale(1, 0.65, 1.15);
@@ -257,6 +271,13 @@ export function buildWorld(scene, quality) {
     plumes.push(new THREE.Vector3(cx + w / 4, base + floors * H, cz - d / 4));
   };
 
+  const sign = (sx, sz, text, ry = 0.15) => { const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.8, 0.12), M.wood); post.position.set(sx, gy(sx, sz) + 0.9, sz); scene.add(post);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), toon(0xffffff, { map: signTexture(text) })); board.position.set(sx, gy(sx, sz) + 1.65, sz + 0.07); board.rotation.y = ry; scene.add(board); };
+  if (MAP2) {
+    layout2({ scene, M, R, gy, sandbagWall, wire, wreckTank, wreckTruck, tree, crate, rubblePile, sign, addBox, shadow, plumes });
+    mergeStatic(scene, [sky, ground, outer], quality);
+    return { colliders, ground, plumes };
+  }
   // ================= LAYOUT: start z=+40 -> 89고지 (west) & village -> valley (enemy tank) & 112고지 (east) -> 147고지 =================
   // our own line
   sandbagWall(-6, 31, 4.6, 0); sandbagWall(11, 31, 4.6, 0.1); barrier(-18, 27, Math.PI / 2); barrier(19, 25, Math.PI / 2 + 0.2);
@@ -289,8 +310,6 @@ export function buildWorld(scene, quality) {
     for (const m of [back, l, r, front, fronttop, roof]) { shadow(m); scene.add(m); addBox(m); } scene.add(sc);
   }
   // hill signs
-  const sign = (sx, sz, text, ry = 0.15) => { const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.8, 0.12), M.wood); post.position.set(sx, gy(sx, sz) + 0.9, sz); scene.add(post);
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), toon(0xffffff, { map: signTexture(text) })); board.position.set(sx, gy(sx, sz) + 1.65, sz + 0.07); board.rotation.y = ry; scene.add(board); };
   sign(-5, -67, '147고지'); sign(-19, 15, '89고지', 0.5); sign(20, -33, '112고지', -0.4);
   // trees: green at the edges, burnt near the fighting
   for (const [x, z] of [[-34, 34], [32, 30], [-36, -8], [35, -20], [-33, -90], [33, -96], [-30, 22], [-36, -50], [36, -76], [30, 12]]) tree(x, z);

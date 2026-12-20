@@ -24,11 +24,11 @@ export class HUD {
   }
   hitmarker(kill, head) { this.hmT = kill ? 0.35 : 0.15; this.el.hm.className = kill ? 'kill' : head ? 'head' : ''; }
   damageFrom(pos) { this.vig = Math.min(1, this.vig + 0.45); this.dmg.push({ pos: pos.clone(), t: 1.2 }); }
-  kill(name, head, by = 'player', vehicle = false) {
-    const d = document.createElement('div'); d.className = 'feedItem';
-    const who = by === 'ally' ? '<b class="ally">아군 전차</b>' : '<b class="me">특전사 (나)</b>';
-    const gun = by === 'ally' ? '120mm 포' : vehicle ? 'RPG-7' : this.g.player.wdef.name;
-    d.innerHTML = `${who} <span class="gun">${gun}${head ? ' <i>✚ 헤드샷</i>' : ''}</span> <b class="foe">${name}</b>`;
+  kill(name, head, by = 'player', vehicle = false, killer = null) {
+    const d = document.createElement('div'); d.className = 'feedItem' + (by === 'foe' ? ' lost' : '');
+    const who = by === 'ally' ? '<b class="ally">아군 전차</b>' : by === 'squad' ? `<b class="ally">${killer || '아군'}</b>` : by === 'foe' ? `<b class="foe">${killer || '북한군'}</b>` : '<b class="me">특전사 (나)</b>';
+    const gun = by === 'ally' || by === 'tank' ? '120mm 포' : by === 'squad' ? '소총' : by === 'foe' ? (vehicle ? '125mm 포' : '공격') : vehicle ? 'RPG-7' : this.g.player.wdef.name;
+    d.innerHTML = `${who} <span class="gun">${gun}${head ? ' <i>✚ 헤드샷</i>' : ''}</span> <b class="${by === 'foe' ? 'ally' : 'foe'}">${name}</b>`;
     this.el.feed.prepend(d); while (this.el.feed.children.length > 5) this.el.feed.lastChild.remove(); setTimeout(() => d.classList.add('out'), 3500); setTimeout(() => d.remove(), 4200);
   }
   toggleInv() { this.invOpen = !this.invOpen; this.el.inv.classList.toggle('show', this.invOpen); this.invSig = ''; }
@@ -63,26 +63,30 @@ export class HUD {
     } else this.el.marker.style.display = 'none';
     // boss bar (enemy vehicle that is the current target)
     const boss = g.mission && g.mission.boss();
-    if (boss) { this.el.boss.style.display = 'block'; this.el.bossName.textContent = boss.name; this.el.bossFill.style.width = Math.max(0, boss.hp) + '%'; } else this.el.boss.style.display = 'none';
+    if (boss) { this.el.boss.style.display = 'block'; this.el.bossName.textContent = boss.name; this.el.bossFill.style.width = Math.max(0, boss.hp / (boss.maxHp || 100) * 100) + '%'; } else this.el.boss.style.display = 'none';
     // capture bar
-    const mi = g.mission; if (mi && mi.phase === 3 && (mi.inZone || mi.capture > 0)) { this.el.cap.style.display = 'block'; this.el.capFill.style.width = (mi.capture * 100) + '%';
-      this.el.capText.textContent = mi.contested ? '적이 구역 안에 있다!' : mi.inZone ? '147고지 점령 중…' : '점령 구역으로 돌아가라'; } else this.el.cap.style.display = 'none';
-    const tank = mi && mi.tank; this.el.tankWarn.style.display = tank && tank.active && !tank.dead && tank.aiming ? 'block' : 'none';
+    const mi = g.mission; if (mi && (mi.capActive ? mi.capActive() : mi.phase === 3 && (mi.inZone || mi.capture > 0))) { this.el.cap.style.display = 'block'; this.el.capFill.style.width = (mi.capture * 100) + '%';
+      this.el.capText.textContent = mi.contested ? '적이 구역 안에 있다!' : mi.inZone ? (mi.capLabel || '147고지') + ' 점령 중…' : '점령 구역으로 돌아가라'; } else this.el.cap.style.display = 'none';
+    const tank = mi && mi.tank; this.el.tankWarn.style.display = (mi && mi.tankAiming ? mi.tankAiming() : tank && tank.active && !tank.dead && tank.aiming) ? 'block' : 'none';
     const p = this.g.player;
     // health (with "ghost" bar that drains slowly, like Apex)
     const hp = Math.max(0, p.hp); this.ghost = Math.max(hp, this.ghost - dt * 40);
     this.el.hp.style.width = hp + '%'; this.el.hpGhost.style.width = this.ghost + '%'; this.el.hpNum.textContent = Math.ceil(hp);
     this.el.hp.classList.toggle('low', hp < 35);
-    if (p.weapon === 'rpg') { this.el.wpn.textContent = 'RPG-7'; this.el.mag.textContent = p.rpgLoaded; this.el.res.textContent = p.rpgAmmo; this.el.mag.classList.toggle('low', !p.rpgLoaded); }
+    const tv = p.inVehicle;
+    if (tv) { this.el.wpn.textContent = '120mm 전차포'; this.el.mag.textContent = p.tankCd > 0 ? p.tankCd.toFixed(1) : '발사'; this.el.res.textContent = '장갑 ' + Math.max(0, Math.round(tv.hp / tv.maxHp * 100)) + '%'; this.el.mag.classList.toggle('low', p.tankCd > 0); }
+    else if (p.weapon === 'rpg') { this.el.wpn.textContent = 'RPG-7'; this.el.mag.textContent = p.rpgLoaded; this.el.res.textContent = p.rpgAmmo; this.el.mag.classList.toggle('low', !p.rpgLoaded); }
     else if (p.weapon === 'none') { this.el.wpn.textContent = '맨손'; this.el.mag.textContent = '-'; this.el.res.textContent = ''; }
     else { this.el.wpn.textContent = p.wdef.name; this.el.mag.textContent = p.mag; this.el.res.textContent = p.reserve; this.el.mag.classList.toggle('low', p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25))); }
     this.renderInv(p);
-    const nd = p.nearDrop; this.el.pick.style.display = nd && p.alive ? 'block' : 'none';
-    if (nd) this.el.pick.innerHTML = `<kbd>E</kbd> ${WEAPONS[nd.type].name} 줍기 <small>(${nd.mag} | ${nd.reserve})</small>${p.inv.some(w => !w) ? '' : ' — <b>인벤토리 가득</b>'}`;
+    const nd = p.nearDrop; this.el.pick.style.display = (nd || p.nearTank || tv) && p.alive ? 'block' : 'none';
+    if (tv) this.el.pick.innerHTML = '<kbd>E</kbd> 하차 · <kbd>우클릭</kbd> 조준경';
+    else if (!nd && p.nearTank) this.el.pick.innerHTML = `<kbd>E</kbd> ${p.nearTank.name} 탑승 <small>(장갑 ${Math.round(p.nearTank.hp / p.nearTank.maxHp * 100)}%)</small>`;
+    else if (nd) this.el.pick.innerHTML = `<kbd>E</kbd> ${WEAPONS[nd.type].name} 줍기 <small>(${nd.mag} | ${nd.reserve})</small>${p.inv.some(w => !w) ? '' : ' — <b>인벤토리 가득</b>'}`;
     this.el.gren.textContent = '× ' + p.grenades;
     // crosshair spread
     const spread = (p.ads ? 0 : 1) * (14 + p.spreadK * 18 + (p.speed2d > 1 ? 10 : 0) + (p.airborne ? 16 : 0)) * (p.crouch ? 0.75 : 1);
-    this.el.cross.style.setProperty('--s', spread + 'px'); document.getElementById('reddot').style.opacity = p.adsK > 0.85 && p.alive && p.weapon === 'm4' ? 1 : 0; document.getElementById('scope').style.display = p.adsK > 0.85 && p.alive && p.wdef.scope ? 'block' : 'none'; this.el.cross.style.opacity = p.ads || !p.alive || p.sprint ? 0 : 1;
+    this.el.cross.style.setProperty('--s', spread + 'px'); document.getElementById('reddot').style.opacity = p.adsK > 0.85 && p.alive && p.weapon === 'm4' ? 1 : 0; document.getElementById('scope').style.display = p.adsK > 0.85 && p.alive && p.wdef.scope ? 'block' : 'none'; this.el.cross.style.opacity = tv ? 1 : p.ads || !p.alive || p.sprint ? 0 : 1; if (tv) this.el.cross.style.setProperty('--s', '8px');
     // hitmarker
     this.hmT -= dt; this.el.hm.style.opacity = this.hmT > 0 ? 1 : 0;
     // vignette
@@ -102,7 +106,8 @@ export class HUD {
     const left = this.g.enemies.filter(e => !e.dead).length + (g.mission ? g.vehicles.filter(v => v.team === 'enemy' && v.active && !v.dead).length : 0); this.el.left.textContent = left;
     // prompts
     let pr = '';
-    if (p.weapon === 'rpg') { if (p.rpgReload > 0) pr = 'RPG 장전 중…'; else if (!p.rpgLoaded && !p.rpgAmmo) pr = '로켓 없음 — 탄약 상자를 찾아라'; }
+    if (tv) pr = p.tankCd > 0 ? '주포 장전 중…' : '';
+    else if (p.weapon === 'rpg') { if (p.rpgReload > 0) pr = 'RPG 장전 중…'; else if (!p.rpgLoaded && !p.rpgAmmo) pr = '로켓 없음 — 탄약 상자를 찾아라'; }
     else if (p.reloading > 0) pr = '재장전 중…'; else if (p.mag === 0 && p.reserve === 0) pr = '탄약 없음'; else if (p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25))) pr = '<kbd>R</kbd> 재장전';
     this.el.prompt.innerHTML = pr;
     this.el.nade.style.display = this.g.grenadeDanger ? 'block' : 'none';

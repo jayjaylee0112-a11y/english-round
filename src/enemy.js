@@ -38,7 +38,28 @@ export class Enemy extends Soldier {
     this.t = 0; this.stateT = 0; this.cover = null; this.burst = 0; this.fireCd = 0; this.lastSeen = null;
     this.flinch = 0; this.pitch = 0; this.strafeDir = Math.random() < 0.5 ? -1 : 1; this.grenadeCd = 6 + Math.random() * 6;
     this.play('Idle', { fade: 0 }); this.mixer.setTime(Math.random() * 3);
-    this.vel = V(); this.dropT = 0; this.active = true;
+    this.vel = V(); this.dropT = 0; this.active = true; this.team = cfg.team || 'enemy'; this.T = null; this.retarget = 0;
+    this.speed2d = 0; this.crouch = false; this.inCoverTime = 0; this.isUnit = true;
+  }
+  get alive() { return !this.dead; }
+  nextRoute() { const c = this.cfg; if (c.route && c.ri < c.route.length - 1) { c.ri++; c.goal = c.route[c.ri]; return true; } return false; }
+  chest(out = V()) { return this.bones.spine2.getWorldPosition(out); }
+  // choose who to fight: nearest visible hostile (player and/or units of the other team)
+  pickTarget(game) {
+    const list = game.hostiles ? game.hostiles(this.team) : [game.player];
+    if (list.length === 1 && (this.team === 'enemy' || list[0] !== game.player)) return list[0];
+    const me = this.eye(tmpB).clone(); let best = null, bd = 1e9, near = null, nd = 1e9;
+    for (const h of list) {
+      if (!h.alive) continue; const d = h.pos.distanceTo(this.pos); if (d < nd) { nd = d; near = h; }
+      if (d > Math.max(75, this.cfg.range || 0) || d > bd) continue;
+      if (hasLOS(game.colliders, me, h.chest(tmpC).clone())) { bd = d * (h === game.player ? 0.85 : 1); best = h; }
+    }
+    if (this.team !== 'enemy') { // allies never fall back to the player: idle on a harmless dummy target
+      if (best || near) return best || near;
+      const d = this.idleT || (this.idleT = { alive: false, pos: V(), chest(o = V()) { return o.copy(this.pos); }, eye(o = V()) { return o.copy(this.pos); }, inCoverTime: 0, speed2d: 0, crouch: false });
+      d.pos.copy(this.pos).add(V().set(Math.sin(this.yaw) * 20, 1.4, Math.cos(this.yaw) * 20)); return d;
+    }
+    return best || near || game.player;
   }
   // world-space hit volumes
   hitVolumes() {
@@ -57,23 +78,25 @@ export class Enemy extends Soldier {
   }
   die(game) {
     this.dead = true; this.state = 'dead'; if (this.cover) this.cover.taken = null;
-    for (const o of game.enemies) if (!o.dead && o.pos.distanceTo(this.pos) < 25) { o.alert = true; o.lastSeen = game.player.pos.clone(); }
+    for (const o of (game.teamUnits ? game.teamUnits(this.team) : game.enemies)) if (!o.dead && o.pos.distanceTo(this.pos) < 25) { o.alert = true; o.lastSeen = (o.T || game.player).pos.clone(); }
     this.play(Math.random() < 0.5 ? 'Death' : 'Death2', { once: true, fade: 0.12 });
     // drop the rifle into the world
     const r = this.rifle; const wp = r.getWorldPosition(V()), wq = r.getWorldQuaternion(new THREE.Quaternion()), ws = r.getWorldScale(V());
     game.scene.attach(r); r.position.copy(wp); r.quaternion.copy(wq); r.scale.copy(ws);
-    game.mission.addEnemyDrop(r, this.cfg.drop);
+    if (this.team === 'enemy') game.mission.addEnemyDrop(r, this.cfg.drop); else game.scene.remove(r);
     this.drop = { o: r, v: new THREE.Vector3((Math.random() - 0.5) * 1.5, 1.2, (Math.random() - 0.5) * 1.5), spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3), rest: false };
   }
-  setState(s, game) { this.state = s; this.stateT = 0;
+  setState(s, game) { if (this.cfg.hold && (s === 'seekCover' || s === 'fight')) s = s === 'fight' ? 'peek' : 'cover';
+    this.state = s; this.stateT = 0;
     if (s === 'seekCover') this.pickCover(game);
   }
   pickCover(game) {
-    const player = game.player.pos; let best = null, bestScore = 1e9;
+    const player = (this.T || game.player).pos; let best = null, bestScore = 1e9;
     for (const c of game.covers) {
       if (c.taken && c.taken !== this) continue;
       const toPlayer = tmpA.copy(player).sub(c.p).setY(0); const dp = toPlayer.length();
       if (dp < 9 || dp > 45) continue;
+      if (this.cfg.goal && c.p.distanceTo(this.cfg.goal) > this.pos.distanceTo(this.cfg.goal) - 2) continue; // assault troops only move forward
       // the box must be between the spot and the player
       if (c.n.dot(toPlayer.normalize()) > -0.35) continue;
       const dist = c.p.distanceTo(this.pos);
@@ -90,27 +113,32 @@ export class Enemy extends Soldier {
     this.yaw += Math.max(-rate * dt, Math.min(rate * dt, d)); return Math.abs(d);
   }
   canSeePlayer(game) {
-    const pe = game.player.eye(); const me = this.eye(tmpB).clone();
-    const d = me.distanceTo(pe); if (d > 60) return false;
+    const T = this.T || game.player; const pe = T.eye(V()); const me = this.eye(tmpB).clone();
+    const d = me.distanceTo(pe); if (d > (this.cfg.range || 60)) return false;
     if (!this.alert) { // field of view check when unaware
       const fwd = tmpA.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); const to = tmpC.copy(pe).sub(me).setY(0).normalize();
       if (fwd.dot(to) < 0.3 && d > 8) return false;
     }
-    return hasLOS(game.colliders, me, pe) || hasLOS(game.colliders, me, game.player.chest());
+    return hasLOS(game.colliders, me, pe) || hasLOS(game.colliders, me, T.chest(V()));
   }
   moveToward(target, speed, dt, game) {
     const d = tmpA.copy(target).sub(this.pos).setY(0); const len = d.length();
     if (len < 0.25) return true;
-    d.divideScalar(len); this.pos.addScaledVector(d, Math.min(len, speed * dt));
-    collideCircle(game.colliders, this.pos, 0.35, 0.1, 1.7);
+    d.divideScalar(len);
+    if (this.sideT > 0) { this.sideT -= dt; d.add(tmpB.set(d.z * this.sideDir, 0, -d.x * this.sideDir).multiplyScalar(1.6)).normalize(); }
+    const bx = this.pos.x, bz = this.pos.z; this.pos.addScaledVector(d, Math.min(len, speed * dt));
+    collideCircle(game.colliders, this.pos, 0.35, this.pos.y + 0.1, this.pos.y + 1.7);
+    // stuck against something? sidestep around it for a moment
+    if (Math.hypot(this.pos.x - bx, this.pos.z - bz) < Math.min(len, speed * dt) * 0.35) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 0.5) { this.stuckT = 0; this.sideT = 1.4; this.sideDir = Math.random() < 0.5 ? -1 : 1; } } else this.stuckT = 0;
     this.pos.y = heightAt(this.pos.x, this.pos.z);
-    for (const o of game.enemies) if (o !== this && !o.dead) { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, dd = Math.hypot(dx, dz); if (dd < 0.7 && dd > 1e-3) { this.pos.x += dx / dd * (0.7 - dd) * 0.5; this.pos.z += dz / dd * (0.7 - dd) * 0.5; } }
+    for (const o of (game.allUnits || game.enemies)) if (o !== this && !o.dead) { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, dd = Math.hypot(dx, dz); if (dd < 0.7 && dd > 1e-3) { this.pos.x += dx / dd * (0.7 - dd) * 0.5; this.pos.z += dz / dd * (0.7 - dd) * 0.5; } }
     return false;
   }
   shoot(game) {
-    const m = this.muzzleWorld(V()); const target = game.player.chest().clone();
-    const dist = m.distanceTo(target); const pl = game.player;
+    const pl = this.T || game.player; if (this.team !== 'enemy' && (pl === game.player || !pl.alive)) return; const m = this.muzzleWorld(V()); const target = pl.chest(V()).clone();
+    const dist = m.distanceTo(target);
     let p = this.cfg.accuracy * (0.75 - dist * 0.009) - (pl.speed2d > 3 ? 0.15 : 0) - (pl.crouch ? 0.08 : 0);
+    if (pl === game.player && game.map === 3) p *= 0.75;
     p = Math.max(0.05, Math.min(0.6, p));
     const los = hasLOS(game.colliders, m, target);
     const hit = los && Math.random() < p;
@@ -120,9 +148,9 @@ export class Enemy extends Soldier {
     const t = rayWorld(game.colliders, m, dir, len); if (t > 0) { len = t; game.fx.impact(m.clone().addScaledVector(dir, t), dir.clone().negate()); }
     game.fx.muzzle(m, 0.9); if (Math.random() < 0.5) game.fx.tracer(m, m.clone().addScaledVector(dir, len));
     const pan = Math.max(-1, Math.min(1, game.player.rightVec().dot(tmpA.copy(this.pos).sub(game.player.pos).normalize())));
-    sfx.ak(dist, pan);
-    if (hit) game.player.damage(this.cfg.damage, this.pos, game);
-    else if (los && dist < 40 && Math.random() < 0.3) sfx.whiz(pan);
+    const hd = m.distanceTo(game.player.pos); if (this.team === 'enemy') sfx.ak(hd, pan); else sfx.m4far(hd, pan);
+    if (hit) { const killed = pl.damage(this.cfg.damage * (pl.isUnit ? 1.7 : 1), this.pos, game); if (killed && pl.isUnit && game.onUnitKilled) game.onUnitKilled(pl, this); }
+    else if (pl === game.player && los && dist < 40 && Math.random() < 0.3) sfx.whiz(pan);
   }
   update(dt, game) {
     this.t += dt; this.stateT += dt;
@@ -131,15 +159,31 @@ export class Enemy extends Soldier {
         d.o.rotation.x += d.spin.x * dt; d.o.rotation.z += d.spin.z * dt; const gh = heightAt(d.o.position.x, d.o.position.z) + 0.06; if (d.o.position.y < gh) { d.o.position.y = gh; d.rest = true; d.o.rotation.x = 0; d.o.rotation.z = Math.PI / 2; } }
       this.deadT = (this.deadT || 0) + dt; if (this.deadT < 5) this.mixer.update(dt); this.root.position.copy(this.pos); return;
     }
-    const player = game.player; const sees = player.alive && this.canSeePlayer(game);
+    if ((this.retarget -= dt) <= 0 || !this.T || !this.T.alive) { this.T = this.pickTarget(game); this.retarget = 0.6 + Math.random() * 0.4; }
+    const player = this.T; const sees = player.alive && this.canSeePlayer(game);
+    if (this.cfg.follow && !sees && (this.followT = (this.followT || 0) - dt) <= 0) { // keep up with the player
+      this.followT = 0.8; const f = game.player, off = this.cfg.followOff;
+      const fy = f.yaw, tx = f.pos.x + off.x * Math.cos(fy) + off.z * Math.sin(fy), tz = f.pos.z - off.x * Math.sin(fy) + off.z * Math.cos(fy);
+      const far = Math.hypot(tx - this.pos.x, tz - this.pos.z);
+      if (far > 9 && (this.state === 'idle' || this.state === 'cover' || this.state === 'advance' || (this.state === 'seekCover' && this.stateT > 4))) {
+        this.cfg.goal = new THREE.Vector3(tx, heightAt(tx, tz), tz); if (this.state !== 'advance') { this.cover && (this.cover.taken = null); this.cover = null; this.setState('advance', game); }
+      }
+    }
+    const goal = this.cfg.goal;
     if (sees) { this.lastSeen = player.pos.clone(); this.alert = true; }
     if (!this.alert && game.noiseAt && game.noiseAt.distanceTo(this.pos) < 45) { this.alert = true; this.lastSeen = player.pos.clone(); }
+    if (this.cfg.alertAlways) this.alert = true;
     this.fireCd -= dt; this.grenadeCd -= dt;
     let anim = 'Idle', speedAnim = 1;
     switch (this.state) {
       case 'idle':
-        if (this.alert) { this.setState('seekCover', game); break; }
+        if (this.alert) { this.setState(this.cfg.hold ? 'cover' : goal && !sees ? 'advance' : 'seekCover', game); break; }
         anim = 'Idle'; break;
+      case 'advance': { // push toward the objective until someone shows up
+        const arrived = this.moveToward(goal, this.cfg.runSpeed, dt, game); this.faceTo(goal, dt, 6); anim = 'Run';
+        if (sees && player.pos.distanceTo(this.pos) < 45 && this.stateT > (this.dashT || 0)) { this.dashT = 0; this.setState('seekCover', game); }
+        else if (arrived) { if (this.nextRoute()) break; this.cfg.goal = null; if (this.cfg.holdOnArrive) this.cfg.hold = true; this.setState(this.cfg.follow ? 'cover' : 'seekCover', game); }
+        break; }
       case 'seekCover': {
         if (!this.cover) { this.pickCover(game); if (!this.cover) { this.setState('fight', game); break; } }
         const arrived = this.moveToward(this.cover.p, this.cfg.runSpeed, dt, game);
@@ -147,45 +191,51 @@ export class Enemy extends Soldier {
         anim = 'Run'; speedAnim = 1;
         if (arrived) this.setState('cover', game);
         if (this.stateT > 8) this.setState('fight', game);
+        if (this.cfg.hold) this.setState('cover', game);
         break; }
       case 'cover': {
-        anim = this.cover && this.cover.h < 1.3 ? 'CrouchAim' : 'Idle';
+        anim = (this.cover && this.cover.h < 1.3) || this.cfg.crouch ? 'CrouchAim' : 'Idle';
+        if (goal && !sees && this.stateT > 3 && !this.cfg.hold) { this.cover && (this.cover.taken = null); this.cover = null; this.setState('advance', game); break; }
         this.faceTo(this.lastSeen || player.pos, dt, 5);
         const wait = this.cfg.coverTime * (0.6 + Math.random() * 0.02);
         if (this.stateT > wait) {
           // cover got flanked? (player now on our side of the box)
-          if (this.cover && tmpA.copy(player.pos).sub(this.cover.p).setY(0).normalize().dot(this.cover.n) > 0.2) { this.setState('seekCover', game); break; }
+          if (!this.cfg.hold && this.cover && tmpA.copy(player.pos).sub(this.cover.p).setY(0).normalize().dot(this.cover.n) > 0.2) { this.setState('seekCover', game); break; }
+          if (goal && !this.cfg.hold && Math.random() < 0.4) { this.cover && (this.cover.taken = null); this.cover = null; this.dashT = 2 + Math.random() * 1.5; this.setState('advance', game); break; }
           this.setState('peek', game); this.burst = 3 + Math.floor(Math.random() * 4);
         }
-        if (this.grenadeCd < 0 && this.lastSeen && player.inCoverTime > 4) { const d = this.pos.distanceTo(player.pos); if (d > 9 && d < 28) this.setState('grenade', game); }
+        if (this.grenadeCd < 0 && this.lastSeen && player.inCoverTime > 4 && !this.cfg.noGrenade) { const d = this.pos.distanceTo(player.pos); if (d > 9 && d < 28) this.setState('grenade', game); }
         break; }
       case 'peek': case 'fight': {
         const ang = this.faceTo(player.pos, dt, 7);
-        if (this.state === 'fight') { // in the open: strafe
+        if (this.state === 'fight' && !this.cfg.hold) { // in the open: strafe
           anim = this.strafeDir > 0 ? 'StrafeR' : 'StrafeL';
           const side = tmpB.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).multiplyScalar(-this.strafeDir);
-          this.moveToward(tmpC.copy(this.pos).addScaledVector(side, 1), 1.6, dt, game);
+          const mv = tmpC.copy(this.pos).addScaledVector(side, 1);
+          if (goal) { const gd = tmpA.copy(goal).sub(this.pos).setY(0); if (gd.length() > 2) mv.addScaledVector(gd.normalize(), 1.1); else if (!this.nextRoute()) { this.cfg.goal = null; if (this.cfg.holdOnArrive) { this.cfg.hold = true; this.setState('cover', game); break; } } }
+          this.moveToward(mv, goal ? 2.4 : 1.6, dt, game);
           if (this.stateT > 2.5) { this.strafeDir *= -1; this.stateT = 0; if (Math.random() < 0.5) this.setState('seekCover', game); }
         } else anim = 'Fire';
         if (sees && ang < 0.25 && this.fireCd <= 0 && this.stateT > 0.35) {
           this.shoot(game); this.burst--; this.fireCd = 0.11;
           if (this.burst <= 0) { this.fireCd = 0.6 + Math.random() * 0.8; this.burst = 3 + Math.floor(Math.random() * 4); if (this.state === 'peek') this.setState('cover', game); }
         }
-        if (!sees && this.stateT > 1.6) this.setState(this.cover ? 'cover' : 'seekCover', game);
+        if (!sees && this.stateT > 1.6) this.setState(this.cover || this.cfg.hold || this.cfg.follow ? 'cover' : goal ? 'advance' : 'seekCover', game);
         if (this.state === 'peek' && this.stateT > 3) this.setState('cover', game);
         break; }
       case 'grenade': {
         anim = 'Grenade'; this.faceTo(player.pos, dt, 6);
-        if (this.stateT > 1.5 && !this.thrown) { this.thrown = true; game.throwGrenade(this.eye(V()), player.pos.clone(), false); }
+        if (this.stateT > 1.5 && !this.thrown) { this.thrown = true; game.throwGrenade(this.eye(V()), player.pos.clone(), false, null, this.team); }
         if (this.stateT > 2.6) { this.thrown = false; this.grenadeCd = 12 + Math.random() * 8; this.setState('cover', game); }
         break; }
     }
     if (this.cur !== anim) this.play(anim, { fade: 0.2, speed: speedAnim });
-    this.mixer.update(dt);
+    this.animAcc = (this.animAcc || 0) + dt; const camD = this.pos.distanceTo(game.player.cam.position);
+    if (camD < 40 || (this.animFlip = !this.animFlip)) { this.mixer.update(this.animAcc); this.animAcc = 0; }
     // procedural aim pitch + hit flinch on top of the animation
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; this.root.updateMatrixWorld();
-    if (this.state !== 'idle' && this.state !== 'seekCover') {
-      const eye = this.eye(tmpA); const target = player.chest();
+    if (this.state !== 'idle' && this.state !== 'seekCover' && this.state !== 'advance') {
+      const eye = this.eye(tmpA); const target = player.chest(V());
       const want = Math.atan2(target.y - eye.y, Math.hypot(target.x - eye.x, target.z - eye.z));
       this.pitch += (want - this.pitch) * Math.min(1, dt * 6);
     } else this.pitch *= 0.9;

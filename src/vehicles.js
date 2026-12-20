@@ -1,6 +1,7 @@
 // Vehicles: allied M1 Abrams (escort), enemy V-07 armoured car (MG turret), enemy main battle tank (procedural model)
 import * as THREE from 'three';
 import { toon, toonRamp } from './assets.js';
+import { SCHEMES, paintHull, paintTurret, paintSlingshotPart } from './paint.js';
 import { heightAt, hasLOS } from './world.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sfx } from './audio.js';
@@ -9,7 +10,7 @@ const V = () => new THREE.Vector3();
 const burntMat = toon(0x2a2724);
 
 // Merge every mesh under `node` into ONE mesh; material colours become vertex colours (1 draw call)
-function bake(node, tint = null) {
+function bake(node, tint = null, painter = null) {
   node.updateWorldMatrix(true, true);
   const inv = node.matrixWorld.clone().invert(); const geos = [];
   node.traverse(o => {
@@ -19,7 +20,7 @@ function bake(node, tint = null) {
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     const c = tint ? new THREE.Color(tint) : (o.material.color ? o.material.color.clone() : new THREE.Color(0x777777));
     const n = g.attributes.position.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(g);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); if (painter) painter(g, (o.material && o.material.name) || o.name || ''); geos.push(g);
   });
   const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp }));
   m.castShadow = true; return m;
@@ -63,7 +64,7 @@ function buildEnemyTank() {
 export class Vehicle {
   constructor(game, o) {
     Object.assign(this, { team: 'enemy', hp: 100, speed: 3, turnRate: 0.6, turretRate: 0.9, path: [], loop: false, wp: 0, waitT: 0, cd: 2, aimT: 0, active: true, dead: false, disabled: false, burst: 0 }, o);
-    this.game = game; this.root = new THREE.Group(); this.pos = this.pos.clone(); this.vel = 0;
+    this.game = game; this.id = (Vehicle.n = (Vehicle.n || 0) + 1); this.root = new THREE.Group(); this.pos = this.pos.clone(); this.vel = 0;
     this.root.add(this.hull); this.turretPivot = this.turret; this.root.add(this.turret);
     const bb = new THREE.Box3().setFromObject(this.hull); this.half = new THREE.Vector3().subVectors(bb.max, bb.min).multiplyScalar(0.5);
     this.centerOff = new THREE.Vector3().addVectors(bb.max, bb.min).multiplyScalar(0.5);
@@ -84,7 +85,8 @@ export class Vehicle {
     const hf = heightAt(p.x + fx * 2.4, p.z + fz * 2.4), hb = heightAt(p.x - fx * 2.4, p.z - fz * 2.4);
     const hl = heightAt(p.x + fz * 1.3, p.z - fx * 1.3), hr = heightAt(p.x - fz * 1.3, p.z + fx * 1.3);
     p.y = (hf + hb + hl + hr) / 4;
-    this.pitch += (Math.atan2(hb - hf, 4.8) - this.pitch) * 0.2; this.roll += (Math.atan2(hl - hr, 2.6) * 0.6 - this.roll) * 0.2;
+    const tp = Math.max(-0.3, Math.min(0.3, Math.atan2(hb - hf, 4.8))), tr = Math.max(-0.2, Math.min(0.2, Math.atan2(hl - hr, 2.6) * 0.6)); // never tip over
+    this.pitch += (tp - this.pitch) * 0.15; this.roll += (tr - this.roll) * 0.15;
     this.root.position.copy(p); this.root.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.turret.rotation.y = this.turretYaw;
     // axis-aligned collider around the rotated hull box
@@ -95,7 +97,7 @@ export class Vehicle {
   damage(n, game, byPlayer = false) {
     if (this.dead || !this.active) return;
     if (this.invulnerable) { if (this.onHit) this.onHit(game); return; }
-    this.hp -= n; game.hud.vehicleHit(this);
+    this.hp -= n; if (this.team === 'enemy') game.hud.vehicleHit(this); else if (this.driver) game.hud.damageFrom(this.pos.clone().add(new THREE.Vector3(Math.random() - 0.5, 0, -1)));
     if (this.hp <= 0) this.destroy(game, byPlayer);
   }
   destroy(game, byPlayer) {
@@ -105,6 +107,7 @@ export class Vehicle {
     this.root.traverse(o => { if (o.isMesh && !o.material.map) o.material = burntMat; });
     this.turret.rotation.x = -0.12; this.turret.rotation.z = 0.2; this.turretYaw += 0.6;
     game.fx.addDynamicSmoke(this.turretTop());
+    if (this.driver) this.driver.exitVehicle(true);
     game.onVehicleDestroyed(this, byPlayer);
   }
   aimAt(target, dt) {
@@ -128,11 +131,17 @@ export class Vehicle {
     this.yaw += Math.max(-this.turnRate * dt, Math.min(this.turnRate * dt, d));
     const target = Math.abs(d) > 0.6 ? this.speed * 0.25 : this.speed; this.vel += (target - this.vel) * Math.min(1, dt * 1.5);
     this.pos.x += Math.sin(this.yaw) * this.vel * dt; this.pos.z += Math.cos(this.yaw) * this.vel * dt;
+    if (this.separate) for (const o of game.vehicles) if (o !== this && o.active && o.kind !== 'emplacement' && o.kind !== 'core') { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz);
+      if (d < 7 && d > 0.01) { // steer sideways around other tanks and wrecks
+        const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw); let s = (dx * rx + dz * rz) / d; if (Math.abs(s) < 0.15) s = this.id % 2 ? 0.5 : -0.5;
+        const k = (7 - d) * dt * 1.2; this.pos.x += rx * Math.sign(s) * k; this.pos.z += rz * Math.sign(s) * k;
+        const fwd = dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw); if (fwd < 0 && d < 5) { this.pos.x -= Math.sin(this.yaw) * this.vel * dt * 0.8; this.pos.z -= Math.cos(this.yaw) * this.vel * dt * 0.8; } } }
   }
   update(dt, game) {
     if (!this.active) return;
     if (this.dead) return;
-    this.drive(dt, game); this.place(); this.cd -= dt;
+    if (this.driver) this.driver.driveVehicle(this, dt); else this.drive(dt, game);
+    this.place(); this.cd -= dt;
     this.think(dt, game);
   }
   think() {}
@@ -198,17 +207,105 @@ export class EnemyTank extends Vehicle {
   }
 }
 
+// ---------- 'Slingshot' twin autocannon emplacement at the enemy base: whole mount turns, fires explosive bursts ----------
+export class EnemyEmplacement extends Vehicle {
+  activate() { this.dormant = false; super.activate(); }
+  think(dt, game) {
+    const pl = game.player; if (!pl.alive || this.dormant) return;
+    const tgt = pl.chest(); const top = this.root.localToWorld(new THREE.Vector3(0, 2.2, 0));
+    if (pl.pos.distanceTo(this.pos) > 85 || !(game.los(top, tgt) || game.los(top, pl.eye()))) { this.burst = 0; return; }
+    const want = Math.atan2(tgt.x - this.pos.x, tgt.z - this.pos.z); let d = want - this.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+    this.yaw += Math.max(-this.turretRate * dt, Math.min(this.turretRate * dt, d));
+    if (Math.abs(d) < 0.08 && this.cd <= 0) {
+      if (this.burst <= 0) this.burst = 4;
+      this.burst--; this.cd = this.burst > 0 ? 0.28 : 3.2; this.side = -(this.side || 1);
+      const m = this.root.localToWorld(new THREE.Vector3(0.38 * this.side, 1.75, 3.1));
+      const miss = 1.4 + Math.random() * 2.4 + (pl.speed2d > 3 ? 1.5 : 0), a = Math.random() * 6.28;
+      const hit = tgt.clone().add(new THREE.Vector3(Math.cos(a) * miss, -0.6, Math.sin(a) * miss)); hit.y = Math.max(hit.y, heightAt(hit.x, hit.z));
+      game.fx.muzzle(m, 2.2); game.fx.tracer(m, hit); sfx.cannon(m.distanceTo(pl.pos) + 25);
+      game.fx.impact(hit, new THREE.Vector3(0, 1, 0)); game.fx.sprite(game.fx.fireTex, hit.clone().setY(hit.y + 0.4), 1.6, 0.25, { add: true, grow: 1.5 });
+      game.splash(hit, 2.6, 34, 0, 'enemy');
+    }
+  }
+}
+
+// line of sight that ignores the shooter's and the target's own collision boxes
+const _sv = [new THREE.Box3(), new THREE.Box3()];
+function losIgnoring(game, a, b, v1, v2) {
+  _sv[0].copy(v1.box); v1.box.makeEmpty(); if (v2) { _sv[1].copy(v2.box); v2.box.makeEmpty(); }
+  const r = game.los(a, b); v1.box.copy(_sv[0]); if (v2) v2.box.copy(_sv[1]); return r;
+}
+// ---------- tank battle AI (map 2): both teams, any target; can be driven by the player ----------
+export class BattleTank extends Vehicle {
+  think(dt, game) {
+    if (this.driver) { this.glint.visible = false; return; }
+    const tt = this.turretTop(); const foe = this.team === 'enemy' ? 'ally' : 'enemy';
+    if ((this.scanT = (this.scanT || 0) - dt) <= 0) { // re-pick a target a few times per second
+      this.scanT = 0.5 + Math.random() * 0.3; let best = null, bd = 1e9;
+      for (const v of game.vehicles) if (v.team === foe && v.active && !v.dead && !v.noTankTarget) { const d = v.pos.distanceTo(this.pos); if (d < 130 && d - 25 < bd && losIgnoring(game, tt, v.center().setY(v.pos.y + 1.6), this, v)) { bd = d - 25; best = { v }; } }
+      const units = this.team === 'enemy' ? [game.player, ...(game.allies || [])] : game.enemies;
+      for (const u of units) { if (!u.alive || (u === game.player && game.player.inVehicle)) continue; const d = u.pos.distanceTo(this.pos); if (d < 85 && d < bd && losIgnoring(game, tt, u.chest(V()), this)) { bd = d; best = { u }; } }
+      this.tgt = best;
+    }
+    const T = this.tgt; this.aiming = false;
+    if (!T || (T.v && T.v.dead) || (T.u && !T.u.alive)) { this.aimT = 0; this.glint.visible = false; this.aimAt(this.center().add(new THREE.Vector3(Math.sin(this.yaw) * 30, 1.5, Math.cos(this.yaw) * 30)), dt); return; }
+    const tp = T.v ? T.v.center().setY(T.v.pos.y + 1.4) : T.u.chest(V());
+    const off = this.aimAt(tp, dt);
+    const isPlayer = T.u === game.player || (T.v && T.v.driver);
+    if (off < 0.06 && this.cd <= 0) {
+      this.aimT += dt; const tel = isPlayer && this.team === 'enemy' ? (game.map === 3 ? 1.9 : 1.3) : 0.4;
+      if (isPlayer && this.team === 'enemy') { this.aiming = true; this.glint.visible = Math.sin(this.aimT * 25) > -0.2; this.glint.position.copy(this.muzzle()); }
+      if (this.aimT > tel) {
+        this.aimT = 0; this.glint.visible = false; this.cd = this.reload * (0.85 + Math.random() * 0.35);
+        const m = this.muzzle(); const dist = m.distanceTo(tp);
+        const pHit = (T.v ? this.vsTank : this.vsInf) * (1 - Math.min(0.5, dist / 260)) * (T.v && T.v.driver ? 0.7 : 1);
+        const hit = Math.random() < pHit; let at;
+        if (hit) at = tp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6));
+        else { const a = Math.random() * 6.28, r = 2 + Math.random() * 4; at = tp.clone().add(new THREE.Vector3(Math.cos(a) * r, -1, Math.sin(a) * r)); at.y = Math.max(at.y, heightAt(at.x, at.z)); }
+        game.fx.muzzle(m, 5); game.fx.tracer(m, at); sfx.cannon(m.distanceTo(game.player.cam.position));
+        game.fx.explosion(at); game.shake = Math.max(game.shake, Math.max(0, 0.7 - at.distanceTo(game.player.pos) / 30));
+        if (hit && T.v) T.v.damage(this.shellDmg, game, false, this);
+        game.splash(at, 4.4, 110, 0, this.team === 'enemy' ? 'enemy' : 'ally');
+      }
+    } else { this.aimT = Math.max(0, this.aimT - dt); if (!this.aiming) this.glint.visible = false; }
+    // coaxial MG against infantry close by
+    if (T.u && this.cd > 1 && this.pos.distanceTo(T.u.pos) < 45 && Math.random() < dt * 3) {
+      if (T.u === game.player) game.enemyShot(this.muzzle(), T.u.chest(V()), 0.3, 5, 'mg');
+      else { game.fx.tracer(this.muzzle(), T.u.chest(V())); if (Math.random() < 0.3) { const k = T.u.damage(20, this.pos, game); if (k && game.onUnitKilled) game.onUnitKilled(T.u, this); } }
+    }
+  }
+}
+
 // ---------- factories ----------
+export function makeSlingshot(game, pos, yaw) {
+  const model = bake(game.assets.slingshot, 0x56603f, (g, n) => paintSlingshotPart(g, n, SCHEMES.aa));
+  const pivot = new THREE.Group();
+  return new EnemyEmplacement(game, { kind: 'emplacement', team: 'enemy', hull: model, turret: pivot, muzzleLocal: new THREE.Vector3(0, 1.75, 3.1), pos, yaw, path: [], hp: 80, maxHp: 80, turretRate: 0.9, active: true, dormant: true, name: '슬링샷 방어포' });
+}
+export function makeBattleAbrams(game, pos, yaw, path, name) {
+  const sc = game.assets.abrams; const hullN = sc.getObjectByName('Hull'), turN = sc.getObjectByName('Turret');
+  const hull = bake(hullN, 0x5f5f3e, g => paintHull(g, SCHEMES.ally)); const tur = bake(turN, 0x676745, g => paintTurret(g, SCHEMES.ally));
+  const pivot = new THREE.Group(); pivot.position.copy(turN.position); pivot.add(tur);
+  const tb = new THREE.Box3().setFromObject(tur);
+  return new BattleTank(game, { kind: 'abrams', team: 'ally', hull, turret: pivot, muzzleLocal: new THREE.Vector3(0, (tb.min.y + tb.max.y) / 2 + 0.25, tb.max.z), pos, yaw, path, speed: 3.4, hp: 240, maxHp: 240, turretRate: 0.8,
+    reload: 6.2, vsTank: 0.58, vsInf: 0.5, shellDmg: 30, separate: true, cd: 2 + Math.random() * 3, name });
+}
+export function makeBattleT90(game, pos, yaw, path) {
+  const t = makeEnemyTank(game, pos, yaw, true);
+  const b = Object.create(BattleTank.prototype); Object.assign(b, t); // same object, battle brain
+  Object.assign(b, { path, speed: 1.7, turnRate: 0.5, hp: 100, maxHp: 100, turretRate: 0.55, reload: 8.0, vsTank: 0.45, vsInf: 0.35, shellDmg: 20, separate: true, cd: 3 + Math.random() * 5 });
+  return b;
+}
 export function makeAbrams(game, assets, pos, yaw, path) {
   const sc = assets.abrams; const hullN = sc.getObjectByName('Hull'), turN = sc.getObjectByName('Turret');
-  const hull = bake(hullN, 0x7b7a52); const tur = bake(turN, 0x858457);
+  const hull = bake(hullN, 0x7b7a52, g => paintHull(g, SCHEMES.ally)); const tur = bake(turN, 0x858457, g => paintTurret(g, SCHEMES.ally));
   const pivot = new THREE.Group(); pivot.position.copy(turN.position); pivot.add(tur);
   const tb = new THREE.Box3().setFromObject(tur);
   return new AlliedTank(game, { kind: 'abrams', team: 'ally', hull, turret: pivot, muzzleLocal: new THREE.Vector3(0, (tb.min.y + tb.max.y) / 2 + 0.25, tb.max.z), pos, yaw, path, speed: 3.2, escort: true, hp: 999, invulnerable: true, name: '아군 전차' });
 }
 export function makeAPC(game, assets, pos, yaw, path, active) {
   const sc = assets.v07; const bodyN = sc.getObjectByName('Body'), turN = sc.getObjectByName('Turret');
-  const hull = bake(bodyN); const tur = bake(turN);
+  const hull = bake(bodyN, null, g => paintHull(g, SCHEMES.nk)); const tur = bake(turN, null, g => paintTurret(g, SCHEMES.nk));
   // darker, more hostile paint
   for (const m of [hull, tur]) { const c = m.geometry.attributes.color; for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.8, c.getY(i) * 0.85, c.getZ(i) * 0.75); }
   const pivot = new THREE.Group(); pivot.position.copy(turN.position); pivot.add(tur);
@@ -219,7 +316,7 @@ export function makeEnemyTank(game, pos, yaw, active) {
   const sc = game.assets.t90;
   if (sc) { // T-90 model
     const hullN = sc.getObjectByName('Hull'), turN = sc.getObjectByName('Turret');
-    const hull = bake(hullN, 0x4f5838); const tur = bake(turN, 0x56603e);
+    const hull = bake(hullN, 0x4f5838, g => paintHull(g, SCHEMES.nk)); const tur = bake(turN, 0x56603e, g => paintTurret(g, SCHEMES.nk));
     const pivot = new THREE.Group(); pivot.position.copy(turN.position); pivot.add(tur);
     const p = tur.geometry.attributes.position; let maxZ = -1e9; for (let i = 0; i < p.count; i++) maxZ = Math.max(maxZ, p.getZ(i));
     let ys = 0, n = 0; for (let i = 0; i < p.count; i++) if (p.getZ(i) > maxZ - 0.6) { ys += p.getY(i); n++; }

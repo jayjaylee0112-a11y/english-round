@@ -1,9 +1,10 @@
 // Mission flow: zones of enemies, vehicles, objectives with markers, pickups, rockets, splash damage, checkpoints.
 import * as THREE from 'three';
+import { paintedRpg } from './paint.js';
 import { Enemy } from './enemy.js';
 import { heightAt, rayWorld, segmentHitsBox, hasLOS, HILL } from './world.js';
-import { makeAbrams, makeAPC, makeEnemyTank } from './vehicles.js';
-import { toon, gunModel } from './assets.js';
+import { makeAbrams, makeAPC, makeEnemyTank, makeSlingshot } from './vehicles.js';
+import { toon, gunModel, toonRamp, buildTemplate } from './assets.js';
 import { WEAPONS } from './player.js';
 import { sfx } from './audio.js';
 
@@ -12,10 +13,10 @@ const V3 = (x, z, y) => new THREE.Vector3(x, y ?? heightAt(x, z), z);
 // [x, z, yaw, extra cfg]
 const ZONES = {
   0: [[-25.5, 9.4, 0.5, { accuracy: 1.0, name: '북한군 기관총수', drop: 'm249' }], [-22.4, 6.4, 0.9, {}], [-12, -3.2, 0.2, {}], [-8, -8.6, 0.3, { name: '북한군 분대장' }],
-      [13, -8.2, -0.3, {}], [16, -14, -0.5, {}], [-5, -17.2, 0, {}], [5, -21, 0.2, {}]],
-  2: [[-10, -58.2, 0, {}], [-1, -58.6, 0, {}], [24, -41.4, 0, { accuracy: 1.25, name: '북한군 저격수', drop: 'amr' }], [27.4, -44, -0.8, {}]],
-  3: [[-8, -82.3, 0, {}], [0.5, -82.7, 0, { name: '북한군 소대장' }], [8.5, -82.3, 0, {}], [-11.5, -86.5, 0.6, {}], [0, -92.6, 0, { accuracy: 1.1 }]],
-  wave: [[-12, -106, 0, {}], [12, -106, 0, {}], [-4, -108, 0, {}], [4, -108, 0, {}]],
+      [13, -8.2, -0.3, {}], [16, -14, -0.5, {}], [-5, -17.2, 0, {}], [5, -21, 0.2, {}], [-18, 2, 0.4, {}], [9, -2, -0.2, {}], [20, -18, -0.4, {}]],
+  2: [[-10, -58.2, 0, {}], [-1, -58.6, 0, {}], [24, -41.4, 0, { accuracy: 1.25, name: '북한군 저격수', drop: 'amr' }], [27.4, -44, -0.8, {}], [-14, -56, 0.1, {}], [6, -60, 0, {}], [18, -50, -0.3, {}]],
+  3: [[-8, -82.3, 0, {}], [0.5, -82.7, 0, { name: '북한군 소대장' }], [8.5, -82.3, 0, {}], [-11.5, -86.5, 0.6, {}], [0, -92.6, 0, { accuracy: 1.1 }], [-4, -86.5, 0, {}], [4, -86.5, 0, {}], [12, -90, -0.5, {}]],
+  wave: [[-12, -106, 0, {}], [12, -106, 0, {}], [-4, -108, 0, {}], [4, -108, 0, {}], [-20, -104, 0.3, {}], [20, -104, -0.3, {}]],
 };
 const PICKUPS = [{ kind: 'rpg', x: 6, z: -18 }, { kind: 'ammo', x: -3, z: -3 }, { kind: 'ammo', x: 17, z: -38 }, { kind: 'ammo', x: -15, z: -72 }, { kind: 'ammo', x: -9, z: 26 }];
 const CAPTURE = { x: 0, z: -88, r: 7.5, time: 15 };
@@ -31,9 +32,10 @@ function labelTex(text, color) {
 export class Mission {
   constructor(game) { this.g = game; }
 
-  setup() {
+  clearAll() {
     const g = this.g;
-    // clear old stuff
+    for (const e of [...(g.enemies || []), ...(this.dormant || []), ...(g.allies || [])]) { g.scene.remove(e.root); if (e.drop) g.scene.remove(e.drop.o); }
+    g.allies = [];
     for (const e of [...(g.enemies || []), ...(this.dormant || [])]) { g.scene.remove(e.root); if (e.drop) g.scene.remove(e.drop.o); }
     for (const v of g.vehicles || []) { g.scene.remove(v.root); g.scene.remove(v.glint); const i = g.colliders.indexOf(v.box); if (i >= 0) g.colliders.splice(i, 1); }
     for (const p of this.pickups || []) g.scene.remove(p.group);
@@ -41,6 +43,9 @@ export class Mission {
     for (const d of this.drops || []) g.scene.remove(d.obj); this.drops = [];
     if (g.fx.smoke) for (let i = g.fx.dynStart; i < g.fx.smoke.sources.length; i++) g.fx.smoke.sources[i].set(0, -500, 0);
     g.enemies = []; g.rockets = []; this.dormant = [];
+  }
+  setup() {
+    const g = this.g; this.clearAll();
     for (const [zone, list] of Object.entries(ZONES)) for (const [x, z, yaw, extra] of list) {
       const e = new Enemy(g.tplNk, g.assets.clips, g, V3(x, z), yaw, { accuracy: 0.85, damage: 8, runSpeed: 4.3, coverTime: 1.6 + Math.random() * 1.4, ...extra });
       e.name = extra.name || '북한군 소총수'; e.zone = zone;
@@ -54,8 +59,17 @@ export class Mission {
     g.ally.onHit = (game) => { if (!g.ally.disabled) { g.ally.disabled = true; game.fx.addDynamicSmoke(g.ally.turretTop()); game.hud.banner('아군 전차 피격!', '기동 불능 — 적 전차를 직접 격파하라'); } };
     this.apc = makeAPC(g, g.assets, V3(2, -66), 0, [{ x: 3, z: -34 }, { x: -10, z: -40 }, { x: -12, z: -48 }, { x: 3, z: -50 }], false);
     this.tank = makeEnemyTank(g, V3(-6, -60), 0.15, false);
-    g.vehicles = [g.ally, this.apc, this.tank];
+    this.guns = [makeSlingshot(g, V3(-8.5, -93), 0), makeSlingshot(g, V3(8.5, -93), 0)];
+    g.vehicles = [g.ally, this.apc, this.tank, ...this.guns];
     // pickups
+    // ROK squad that moves up with the player
+    const SQUAD = [['국군 최 하사', -4, 42], ['국군 김 병장', 4, 42], ['국군 이 상병', -7, 44.5], ['국군 박 상병', 7, 44.5], ['국군 정 일병', -2.5, 46], ['국군 한 일병', 2.5, 46]];
+    if (!g.tplAlly) g.tplAlly = buildTemplate(g.assets, 'rok', g.q.enemyDetail, g.q.enemyDetail !== 'hi');
+    SQUAD.forEach(([name, x, z], i) => {
+      const a = new Enemy(g.tplAlly, g.assets.clips, g, new THREE.Vector3(x, heightAt(x, z), z), Math.PI, { team: 'ally', name, accuracy: 0.65, damage: 7, runSpeed: 4.4, coverTime: 1.4 + Math.random(), alertAlways: true, noGrenade: true, follow: true, crouch: true, hold: true, followOff: new THREE.Vector3((i % 2 ? 1 : -1) * (2.5 + (i >> 1) * 2), 0, 3 + (i >> 1) * 1.5) });
+      a.name = name; a.hp = 200; if (!g.q.shadows) { const b = new THREE.Mesh(g.blobGeo, g.blobMat); b.rotation.x = -Math.PI / 2; b.position.y = 0.02; a.root.add(b); }
+      g.allies.push(a); g.scene.add(a.root);
+    });
     this.pickups = PICKUPS.map(p => this.makePickup(p));
     // weapons lying around the map
     for (const [type, x, z] of [['ar15', 7.5, 29.5], ['magnum', -14.5, -8.5], ['ar15', 15, -15]]) this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z));
@@ -89,7 +103,7 @@ export class Mission {
       { text: '89고지와 폐허 마을의 북한군을 제압하라', start: () => {} },
       { text: 'RPG를 챙겨 적 장갑차를 파괴하라', start: () => { this.apc.activate(); } },
       { text: '적 전차가 아군 전차를 노린다! RPG로 적 전차를 격파하라', start: () => { this.tank.activate(); this.activateZone('2'); } },
-      { text: '147고지 정상을 점령하라', start: () => { this.activateZone('3'); if (g.ally) g.ally.disabled = false; } },
+      { text: '147고지 정상을 점령하라 (슬링샷 방어포 주의)', start: () => { this.activateZone('3'); this.guns.forEach(t => t.activate()); if (g.ally) g.ally.disabled = false; } },
     ];
     if (this.phase >= P.length) { this.done = true; g.end(true); return; }
     P[this.phase].start(); this.objText = P[this.phase].text; g.hud.objective(this.objText, this.phase + 1, P.length);
@@ -107,11 +121,20 @@ export class Mission {
     }
     return null;
   }
-  boss() { if (this.phase === 1 && this.apc.active && !this.apc.dead) return this.apc; if (this.phase === 2 && !this.tank.dead) return this.tank; return null; }
+  boss() { if (this.phase === 1 && this.apc.active && !this.apc.dead) return this.apc; if (this.phase === 2 && !this.tank.dead) return this.tank;
+    if (this.phase === 3) { const p = this.g.player.pos; return this.guns.filter(t => !t.dead && t.pos.distanceTo(p) < 75).sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0] || null; } return null; }
 
   update(dt) {
-    const g = this.g, p = g.player; if (this.done) return;
-    // pickups
+    const g = this.g; if (this.done) return;
+    this.updatePickups(dt);
+    // vehicles
+    for (const v of g.vehicles) v.update(dt, g);
+    // rockets
+    this.updateRockets(dt);
+    this.updateObjectives(dt);
+  }
+  updatePickups(dt) {
+    const g = this.g, p = g.player;
     for (const k of this.pickups) {
       if (k.taken) continue; k.cd = Math.max(0, k.cd - dt); k.label.visible = k.cd === 0; k.label.position.y = 1.6 + Math.sin(g.elapsed * 3) * 0.08;
       if (k.cd === 0 && p.alive && Math.hypot(p.pos.x - k.x, p.pos.z - k.z) < 1.9 && Math.abs(p.pos.y - k.pos.y) < 2) {
@@ -123,11 +146,9 @@ export class Mission {
         sfx.pickup();
       }
     }
-    // vehicles
-    for (const v of g.vehicles) v.update(dt, g);
-    // rockets
-    this.updateRockets(dt);
-    // objectives
+  }
+  updateObjectives(dt) {
+    const g = this.g, p = g.player;
     if (this.phase === 0 && g.enemies.every(e => e.dead)) this.nextPhase();
     else if (this.phase === 1 && this.apc.dead) this.nextPhase();
     else if (this.phase === 2 && this.tank.dead) this.nextPhase();
@@ -156,8 +177,8 @@ export class Mission {
   }
   spawnDrop(item, pos) {
     let obj;
-    if (item.type === 'rpg') { obj = new THREE.Group(); const mt = toon(0x55603d); this.g.assets.rpgScene.traverse(o => { if (o.isMesh) obj.add(new THREE.Mesh(o.geometry, mt)); }); obj.rotation.x = Math.PI / 2; }
-    else { obj = gunModel(this.g.assets, item.type); obj.scale.setScalar(0.01); obj.rotation.set(0, Math.random() * 6, Math.PI / 2); }
+    if (item.type === 'rpg') { obj = new THREE.Group(); obj.add(new THREE.Mesh(paintedRpg(this.g.assets), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp }))); obj.rotation.x = Math.PI / 2; }
+    else { obj = gunModel(this.g.assets, item.type, true); obj.scale.setScalar(0.01); obj.rotation.set(0, Math.random() * 6, Math.PI / 2); }
     obj.position.set(pos.x, heightAt(pos.x, pos.z) + 0.07, pos.z); this.g.scene.add(obj);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.g.fx.glowTex, color: 0xffd060, transparent: true, depthWrite: false, opacity: 0.35 })); glow.scale.setScalar(1.2); obj.add(glow); glow.scale.divide(obj.scale);
     this.drops.push({ ...item, obj });
@@ -208,6 +229,10 @@ export class Mission {
         const killed = e.damage(Math.round(dInf * (1 - d / R)), pos, g);
         if (killed) { if (src === 'player') { p.kills++; g.hud.hitmarker(true); } g.onKill(e, false, src); }
       } else if (d < 15) { e.alert = true; e.lastSeen = p.pos.clone(); }
+    }
+    if (src === 'enemy') for (const a of g.allies || []) {
+      if (a.dead) continue; const c = a.pos.clone().setY(a.pos.y + 1); const d = pos.distanceTo(c);
+      if (d < R && hasLOS(g.colliders, up, c)) { if (a.damage(Math.round(dInf * 0.8 * (1 - d / R)), pos, g)) g.onUnitKilled(a, null); }
     }
     if (dVeh) for (const v of g.vehicles) {
       if (!v.active || v.dead || v === directVeh) continue; if ((src === 'enemy') === (v.team === 'enemy')) continue;

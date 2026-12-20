@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { loadAssets, buildTemplate, toon } from './assets.js';
-import { buildWorld, coverSpots, hasLOS, rayWorld, heightAt } from './world.js';
+import { buildWorld, coverSpots, hasLOS, rayWorld, heightAt, setMap } from './world.js';
+import { Mission2 } from './mission2.js';
+import { Mission3 } from './mission3.js';
+import { Intro } from './intro.js';
+import { ChunkManager, nightSky, FACTORIES3 } from './world3.js';
 import { Enemy } from './enemy.js';
 import { Player } from './player.js';
 import { HUD } from './hud.js';
@@ -14,9 +18,10 @@ const TEST = /[?&]test/.test(location.search);
 const isChromebook = /CrOS/.test(navigator.userAgent);
 
 // ---------- settings ----------
-const defaults = { quality: 'low', aimAssist: true, sens: 1, volume: 0.6, showFps: true };
+const defaults = { map: 1, quality: 'low', aimAssist: true, sens: 1, volume: 0.6, showFps: true };
 let settings = { ...defaults };
 try { settings = { ...defaults, ...JSON.parse(localStorage.getItem('rokSettings') || '{}') }; } catch (e) {}
+const URL_MAP = (/[?&]map=(\d)/.exec(location.search) || [])[1];
 const saveSettings = () => { try { localStorage.setItem('rokSettings', JSON.stringify(settings)); } catch (e) {} };
 const QUALITY = {
   low: { pixelRatio: 0.75, minRatio: 0.45, shadows: false, outline: false, aa: false, enemyDetail: 'vlo', vmDetail: 'lo', shadowSize: 0 },
@@ -28,6 +33,7 @@ const QUALITY = {
 class Game {
   constructor() {
     this.settings = settings; this.q = QUALITY[settings.quality];
+    this.map = URL_MAP ? +URL_MAP : 3; setMap(this.map); this.nvg = false; this.allies = []; this.allUnits = [];
     this.state = 'loading'; this.shake = 0; this.noiseAt = null; this.noiseT = 0; this.grenades = []; this.grenadeDanger = false; this.elapsed = 0;
   }
   async init() {
@@ -43,15 +49,22 @@ class Game {
     this.vmCam = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.01, 10);
     addEventListener('resize', () => this.resize());
     // lights
-    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x5a5238, 1.25));
-    const sun = this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6); sun.position.set(30, 45, -55);
+    const M3 = this.map === 3;
+    this.scene.add(new THREE.HemisphereLight(M3 ? 0x8494b8 : 0xdfe8ff, M3 ? 0x24241c : 0x5a5238, M3 ? 1.15 : 1.25));
+    const sun = this.sun = new THREE.DirectionalLight(M3 ? 0xb4c4ff : 0xfff0d8, M3 ? 1.5 : 2.6); sun.position.set(30, 45, -55);
     if (q.shadows) { sun.castShadow = true; sun.shadow.mapSize.set(q.shadowSize, q.shadowSize); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; }
     this.scene.add(sun); this.scene.add(sun.target);
-    const w = buildWorld(this.scene, q); this.colliders = w.colliders; this.covers = coverSpots(this.colliders);
+    let w;
+    if (M3) { // night, streamed chunks
+      this.colliders = []; this.sky = nightSky(this.scene); this.scene.fog = new THREE.Fog(0x141b24, 10, 70); r.toneMappingExposure = 1.3;
+      this.chunks = new ChunkManager(this.scene, this.colliders); this.covers = [];
+      w = { plumes: FACTORIES3.map(f => new THREE.Vector3(f.x + (f.team === 'enemy' ? 6 : -6), heightAt(f.x, f.z) + 16, f.z + (f.team === 'enemy' ? -3 : 3))) };
+    } else { w = buildWorld(this.scene, q); this.colliders = w.colliders; this.covers = coverSpots(this.colliders); }
     this.fx = new FX(this.scene); this.fx.addSmoke(w.plumes.slice(0, q.shadows ? 9 : 6));
-    this.assets = await loadAssets(p => { $('loadBar').style.width = Math.round(p * 100) + '%'; });
+    this.assets = await loadAssets(p => { $('loadBar').style.width = Math.round(p * 100) + '%'; }, { lowTanks: this.map >= 2, map3: M3 });
+    if (M3) { this.nkMats = []; }
     this.tplRok = buildTemplate(this.assets, 'rok', q.vmDetail);
-    this.tplNk = buildTemplate(this.assets, 'nk', q.enemyDetail);
+    this.tplNk = buildTemplate(this.assets, 'nk', q.enemyDetail, q.enemyDetail !== 'hi');
     this.hudReady = true;
     const bc = document.createElement('canvas'); bc.width = bc.height = 64; const bg = bc.getContext('2d'); const gr = bg.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, 64, 64);
@@ -60,7 +73,8 @@ class Game {
     this.ratio = q.pixelRatio; this.perfT = 0; this.perfN = 0;
     this.player = new Player(this, this.tplRok, this.assets.clips, this.camera);
     this.hud = new HUD(this);
-    this.mission = new Mission(this);
+    this.mission = this.map === 3 ? new Mission3(this) : this.map === 2 ? new Mission2(this) : new Mission(this);
+    if (M3) { this.intro = new Intro(this); const seen = new Set(); this.tplNk.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); this.nkMats.push(m); } }); }
     this.resetLevel();
     this.state = 'menu';
     $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');
@@ -70,22 +84,50 @@ class Game {
 
   resetLevel() {
     for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = [];
+    if (this.player.inVehicle) this.player.exitVehicle(false);
     for (const c of this.covers) c.taken = null;
     const p = this.player; Object.assign(p, { hp: 100, alive: true, reloading: 0, grenades: 2, yaw: 0, pitch: 0, vy: 0, shots: 0, hits: 0, heads: 0, kills: 0, crouch: false,
       rpgReload: 0, switchT: 0 });
     p.resetInventory();
     p.pos.set(0, heightAt(0, 40), 40); p.y = p.pos.y; p.vel.set(0, 0, 0); p.vm.play('Idle', { fade: 0 });
     this.elapsed = 0; this.shake = 0;
+    if (this.chunks) this.chunks.update(0, 540, true);
     this.mission.setup();
+    if (this.intro) { this.setNvg(false); this.intro.start(); }
   }
   start() {
     initAudio(); setVolume(settings.volume);
     $('menu').classList.add('hidden'); $('pause').classList.add('hidden'); $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
     this.state = 'play'; input.lock();
+    if (this.intro && this.intro.active && this.intro.stage === 'plane' && this.intro.t < 0.5) this.hud.banner('C-17 · 고도 4,200m', '강하 준비 — 야간투시경 지급 (착지 후 / 키)');
+  }
+  setNvg(on) {
+    this.nvg = on; this.nvgAnim = 0.4; this.nvgDir = on ? 1 : -1;
+    if (!this.nvgModel && this.assets && this.assets.nvg) { const g = new THREE.Group(); const m = this.assets.nvg.clone(true); m.traverse(o => { if (o.isMesh) { const n = (o.material.name || '').toLowerCase(); o.material = toon(n.includes('helmet') ? 0x5a5644 : n.includes('lens') ? 0x2f6b45 : 0x24262a); } });
+      const b = new THREE.Box3().setFromObject(m); m.position.sub(b.getCenter(new THREE.Vector3())); g.add(m); g.visible = false; this.nvgModel = g; this.player.vmScene.add(g); }
+    if (on) setTimeout(() => { if (this.nvg) document.body.classList.add('nvgOn'); }, 300); else document.body.classList.remove('nvgOn');
+    for (const m of this.nkMats || []) { m.emissive.set(on ? 0x9dff9d : 0x000000); m.emissiveIntensity = on ? 1.2 : 1; }
+    if (on) { sfx.click(); this.hud.toast('야간투시경 ON — 북한군이 빛나 보인다'); } else if (this.hudReady && this.state === 'play') this.hud.toast('야간투시경 OFF');
+  }
+  updateFog(dt) {
+    const f = this.scene.fog; if (!f || this.map !== 3) return; const p = this.player;
+    let near = 10, far = 72;
+    if (this.intro && this.intro.active && this.intro.stage !== 'plane') { near = 120; far = 1100; }
+    else { if (this.nvg) { near = 22; far = 150; } if (p.ads && p.wdef && p.wdef.scope && !p.inVehicle) { near *= 2.2; far *= 3.2; } if (p.inVehicle && p.tankZoom > 0.5) far *= 1.6; }
+    const k = Math.min(1, dt * 4); f.near += (near - f.near) * k; f.far += (far - f.far) * k;
   }
   pause() { if (this.state !== 'play') return; this.state = 'pause'; $('pause').classList.remove('hidden'); }
   onKill(en, head, by = 'player') { this.hud.kill(en.name, head, by); }
-  onVehicleDestroyed(v, byPlayer) { this.hud.kill(v.name, false, byPlayer ? 'player' : 'ally', true); if (byPlayer) this.player.kills++; }
+  onUnitKilled(victim, killer) {
+    if (victim.team === 'enemy') this.hud.kill(victim.name, false, 'squad', false, killer && killer.name);
+    else this.hud.kill(victim.name, false, 'foe', false, killer && killer.name);
+  }
+  onVehicleDestroyed(v, byPlayer) {
+    if (v.team === 'ally') { this.hud.kill(v.name, false, 'foe', true, '적 전차 T-90'); this.hud.toast(v.name + ' 격파당함!'); return; }
+    this.hud.kill(v.name, false, byPlayer ? (this.player.inVehicle ? 'tank' : 'player') : 'ally', true); if (byPlayer) this.player.kills++; }
+  // who a soldier of `team` may shoot at
+  hostiles(team) { if (team === 'enemy') { const l = this.allies.filter(a => a.alive); if (this.player.alive && !this.player.inVehicle) l.push(this.player); return l.length ? l : [this.player]; } return this.enemies.filter(e => !e.dead && e.active !== false); }
+  teamUnits(team) { return team === 'enemy' ? this.enemies : this.allies; }
   fireRocket(a, b, c) { this.mission.fireRocket(a, b, c); }
   splash(...a) { this.mission.splash(...a); }
   enemyShot(...a) { this.mission.enemyShot(...a); }
@@ -94,12 +136,12 @@ class Game {
   end(win) {
     if (this.state !== 'play') return; this.state = 'end'; input.unlock();
     const p = this.player, acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
-    $('endTitle').textContent = win ? '구역 확보!' : '전사했습니다'; $('endTitle').className = win ? 'win' : 'lose';
+    $('endTitle').textContent = win ? (this.map === 3 ? '북한군 공장 전부 파괴!' : this.map === 2 ? '351고지 점령!' : '구역 확보!') : (this.map === 3 && this.mission.done ? '기지 함락' : '전사했습니다'); $('endTitle').className = win ? 'win' : 'lose';
     $('endStats').innerHTML = `<div><span>처치</span><b>${p.kills} / ${this.enemies.length}</b></div><div><span>헤드샷</span><b>${p.heads}</b></div><div><span>명중률</span><b>${acc}%</b></div><div><span>시간</span><b>${Math.floor(this.elapsed / 60)}:${String(Math.floor(this.elapsed % 60)).padStart(2, '0')}</b></div>`;
     $('btnCheckpoint').classList.toggle('hidden', win); $('end').classList.remove('hidden');
   }
 
-  throwGrenade(from, target, byPlayer, vel) {
+  throwGrenade(from, target, byPlayer, vel, team = 'enemy') {
     const mesh = new THREE.Group(); const gm = this.grenadeMat ||= toon(0x4a5a32); this.assets.grenadeScene.traverse(o => { if (o.isMesh) mesh.add(new THREE.Mesh(o.geometry, gm)); });
     mesh.scale.setScalar(1.3); mesh.position.copy(from); this.scene.add(mesh);
     let v = vel;
@@ -107,12 +149,12 @@ class Game {
       const T = 1.25; const d = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)).sub(from);
       v = new THREE.Vector3(d.x / T, (d.y + 0.5 * 13 * T * T) / T, d.z / T);
     }
-    this.grenades.push({ mesh, v: v.clone(), fuse: byPlayer ? 2.0 : 2.4, byPlayer });
+    this.grenades.push({ mesh, v: v.clone(), fuse: byPlayer ? 2.0 : 2.4, byPlayer, team });
   }
   explode(g) {
     const p = g.mesh.position.clone(); this.scene.remove(g.mesh); this.fx.explosion(p);
     const pd = p.distanceTo(this.player.chest()); sfx.boom(pd); this.shake = Math.max(this.shake, Math.max(0, 1.2 - pd / 20));
-    this.mission.splash(p, 6.5, 130, g.byPlayer ? 15 : 0, g.byPlayer ? 'player' : 'enemy');
+    this.mission.splash(p, 6.5, 130, g.byPlayer ? 15 : 0, g.byPlayer ? 'player' : g.team === 'ally' ? 'ally' : 'enemy');
   }
   updateGrenades(dt) {
     this.grenadeDanger = false;
@@ -130,14 +172,28 @@ class Game {
   step(dt, inp) {
     if (this.state === 'play') {
       this.elapsed += dt;
-      this.player.update(dt, inp);
-      for (const e of this.enemies) e.update(dt, this);
+      const intro = this.intro && this.intro.active ? this.intro : null;
+      if (intro) { intro.update(dt, inp); if (intro.stage === 'plane') { this.fx.update(dt); return; } }
+      else {
+        if (this.map === 3 && inp.chute) this.setNvg(!this.nvg);
+        this.player.update(dt, inp);
+      }
+      if (this.chunks) { this.chunks.update(this.player.pos.x, this.player.pos.z); if (this.chunks.dirty) { this.chunks.dirty = false; this.covers = coverSpots(this.colliders); } }
+      this.allUnits.length = 0; for (const e of this.enemies) this.allUnits.push(e); for (const a of this.allies) this.allUnits.push(a);
+      const M = this.mission;
+      for (const e of this.enemies) if (e.sleep) M.sleepStep(e, dt); else e.update(dt, this);
+      for (const a of this.allies) if (a.sleep) M.sleepStep(a, dt); else a.update(dt, this);
       this.updateGrenades(dt);
       this.mission.update(dt);
       if (this.noiseT > 0) { this.noiseT -= dt; if (this.noiseT <= 0) this.noiseAt = null; }
     } else if (this.player) this.player.updateCamera(dt);
     this.shake = Math.max(0, this.shake - dt * 1.5);
-    this.fx.update(dt);
+    this.fx.update(dt); this.updateFog(dt); if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.nvgModel) { // goggles flip down in front of the eyes (or up and away)
+      if (this.nvgAnim > 0) { this.nvgAnim -= dt; const k = 1 - Math.max(0, this.nvgAnim) / 0.4; const t = this.nvgDir > 0 ? k : 1 - k; this.nvgModel.visible = this.nvgAnim > 0;
+        const off = new THREE.Vector3(0, 0.3 - t * 0.2, -0.24).applyQuaternion(this.camera.quaternion); this.nvgModel.position.copy(this.camera.position).add(off);
+        this.nvgModel.quaternion.copy(this.camera.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.9 + t * 0.9, Math.PI / 2, 0))); this.nvgModel.scale.setScalar(0.55); }
+      else this.nvgModel.visible = false; }
     // keep the shadow camera around the player
     if (this.q.shadows && this.player) { const p = this.player.pos; this.sun.position.set(p.x + 30, 45, p.z - 55); this.sun.target.position.set(p.x, 0, p.z); }
   }
@@ -146,8 +202,10 @@ class Game {
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
     if (this.vmCam.fov !== this.camera.fov) { this.vmCam.fov = this.camera.fov; this.vmCam.updateProjectionMatrix(); }
     r.autoClear = true;
-    if (this.outline) { this.outline.autoClear = true; this.outline.render(this.scene, this.camera); } else r.render(this.scene, this.camera);
-    if (this.player && this.player.alive && this.state !== 'menu') {
+    const inPlane = this.intro && this.intro.active && this.intro.stage === 'plane';
+    const scn = inPlane ? this.intro.scene : this.scene;
+    if (this.outline) { this.outline.autoClear = true; this.outline.render(scn, this.camera); } else r.render(scn, this.camera);
+    if (this.player && this.player.alive && !this.player.inVehicle && this.state !== 'menu' && !(this.intro && this.intro.active)) {
       r.autoClear = false; r.clearDepth();
       if (this.outline) { this.outline.autoClear = false; this.outline.render(this.player.vmScene, this.vmCam); } else r.render(this.player.vmScene, this.vmCam);
       r.autoClear = true;
@@ -171,14 +229,14 @@ const input = {
       mz: (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), mx: (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0),
       sprint: !!(k.ShiftLeft || k.ShiftRight), jump: !!k.Space, crouch: this.crouchToggle || !!k.ControlLeft,
       ads: this.mouseR || this.adsToggle || !!k.KeyK, fire, firePressed: fire && !this.firePrev, reload: !!k.KeyR, grenade: !!k.KeyG,
-      slot: [1, 2, 3, 4, 5, 6, 7, 8].findIndex(n => this.edge['Digit' + n]), swap: !!this.edge.KeyQ, cycle: this.wheel, drop: !!this.edge.KeyX, interact: !!this.edge.KeyE };
+      slot: [1, 2, 3, 4, 5, 6, 7, 8].findIndex(n => this.edge['Digit' + n]), swap: !!this.edge.KeyQ, cycle: this.wheel, drop: !!this.edge.KeyX, interact: !!this.edge.KeyE, chute: !!(this.edge.Slash || this.edge.NumpadDivide) };
     this.wheel = 0;
     this.edge = {};
     this.firePrev = fire; return o;
   },
 };
 addEventListener('keydown', e => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Slash'].includes(e.code)) e.preventDefault();
   if (!input.keys[e.code]) {
     if (e.code === 'KeyC') input.crouchToggle = !input.crouchToggle;
     if (e.code === 'KeyZ') input.adsToggle = !input.adsToggle;
@@ -212,6 +270,10 @@ function bindSettings() {
   $('optFps').onchange = e => { settings.showFps = e.target.checked; $('fps').style.display = settings.showFps ? 'block' : 'none'; saveSettings(); };
 }
 bindSettings();
+if (game.map === 2) {
+  document.querySelectorAll('#loading h1, #menu h1').forEach(h => h.innerHTML = '<small>PLAY TEST · 2</small>지옥의 참호전 · 351고지');
+  document.querySelector('#menu .sub').textContent = '국군·미군 연합 부대가 참호를 지킨다. 북한군 T-90 전차 10대와 보병이 돌격해 온다! 아군 전차 4대와 RPG로 막아낸 뒤 북한군 1차 참호를 탈환하고 351고지 정상을 점령하라. 아군 전차 옆에서 E를 누르면 직접 몰 수 있어요.';
+}
 $('btnStart').onclick = () => game.start();
 $('btnResume').onclick = () => { $('pause').classList.add('hidden'); game.state = 'play'; input.lock(); };
 $('btnRestart').onclick = () => { game.resetLevel(); game.start(); };
@@ -250,5 +312,5 @@ window.__test = {
   set: (fn) => fn(game),
   shotFrom: (x, y, z, tx, ty, tz) => { const c = game.camera.clone(); c.position.set(x, y, z); c.lookAt(tx, ty, tz); c.updateMatrixWorld(); game.renderer.autoClear = true; if (game.outline) game.outline.autoClear = true; if (game.outline) game.outline.render(game.scene, c); else game.renderer.render(game.scene, c); return game.renderer.domElement.toDataURL('image/jpeg', 0.85); },
   shot: () => { game.render(); return game.renderer.domElement.toDataURL('image/jpeg', 0.85); },
-  info: () => ({ phase: game.mission.phase, cap: +game.mission.capture.toFixed(2), state: game.state, hp: game.player.hp, mag: game.player.mag, enemies: game.enemies.map(e => [e.state, Math.round(e.hp), e.pos.x.toFixed(1), e.pos.z.toFixed(1)]), kills: game.player.kills }),
+  info: () => ({ allies: game.allies.map(a => [a.state, Math.round(a.hp), a.pos.x.toFixed(1), a.pos.z.toFixed(1)]), veh: (game.vehicles || []).map(v => [v.name, Math.round(v.hp), v.pos.x.toFixed(1), v.pos.z.toFixed(1)]), inVeh: !!game.player.inVehicle, phase: game.mission.phase, cap: +game.mission.capture.toFixed(2), state: game.state, hp: game.player.hp, mag: game.player.mag, enemies: game.enemies.map(e => [e.state, Math.round(e.hp), e.pos.x.toFixed(1), e.pos.z.toFixed(1)]), kills: game.player.kills }),
 };
