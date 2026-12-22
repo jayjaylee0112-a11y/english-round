@@ -1,11 +1,12 @@
 // Airdrop intro: C-17 cargo hold → ramp opens → jump → freefall through clouds → "/" opens the parachute → landing.
 import * as THREE from 'three';
-import { toon, toonRamp, cloneSoldier } from './assets.js';
+import { toon, toonRamp, cloneSoldier, buildTemplate } from './assets.js';
 import { heightAt, BOUNDS } from './world.js';
 import { sfx, setWind } from './audio.js';
 
 const V = () => new THREE.Vector3();
-const RAMP_Z = 6, RAMP_LEN = 4.6, OPEN_ANG = 0.22;
+const RAMP_Z = 6, OPEN_ANG = 0.22, HK = 1.4;       // HK: the whole cargo hold is built at 1/HK and scaled up around the ramp hinge
+const RAMP_LEN = 4.6, RL = RAMP_LEN * HK, NTROOPS = 30;
 function cloudTex() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
   for (let i = 0; i < 14; i++) { const x = 30 + Math.random() * 68, y = 34 + Math.random() * 60, r = 18 + Math.random() * 26; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
@@ -43,36 +44,53 @@ export class Intro {
     this.deck.rotation.x = -Math.PI / 2; this.deck.position.y = -70; S.add(this.deck);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 16, 8), new THREE.MeshBasicMaterial({ color: 0x15202f, side: THREE.BackSide, fog: false })); S.add(sky);
     const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: game.fx.glowTex, color: 0xdfe8ff, transparent: true, depthWrite: false, fog: false })); moon.scale.setScalar(60); moon.position.set(-120, 140, 400); S.add(moon);
-    // jumpers in front of the player
+    { const keep = new Set([this.redLight, this.skyLight, this.deck, sky, moon]); const holdG = new THREE.Group(); holdG.position.set(0, 0, RAMP_Z); holdG.scale.setScalar(HK);
+      for (const o of [...S.children]) { if (keep.has(o) || o.isLight) continue; o.position.z -= RAMP_Z; holdG.add(o); } S.add(holdG); this.redLight.position.set(0, 4.2, -6); this.redLight.distance = 40; }
+    // a full stick of paratroopers (two files) between the player and the ramp
+    // 30 skinned soldiers would cost 30 skinning passes every frame: pose each once and bake them all into a few static meshes
     this.troops = [];
-    for (let i = 0; i < 6; i++) { const m = cloneSoldier(game.tplAlly); m.scale.setScalar(0.01); const s = new THREE.Group(); s.add(m); S.add(s);
-      const mixer = new THREE.AnimationMixer(m); const idle = mixer.clipAction(A.clips.Idle); idle.play(); idle.time = Math.random(); this.troops.push({ s, mixer, run: A.clips.Run ? mixer.clipAction(A.clips.Run) : null, go: false, vy: 0 }); }
+    { const buckets = new Map(), v = V(), tmp = new THREE.Group(); S.add(tmp); const crowdTpl = buildTemplate(A, 'rok', A.meshes.xlo ? 'xlo' : 'vlo', true);
+      for (let i = 0; i < NTROOPS; i++) { const m = cloneSoldier(crowdTpl); m.scale.setScalar(0.01); const s = new THREE.Group(); s.add(m); tmp.add(s); s.position.set(i % 2 ? 0.85 : -0.85, 0, 2.4 - Math.floor(i / 2) * 0.95);
+        const mixer = new THREE.AnimationMixer(m); const idle = mixer.clipAction(A.clips.Idle); idle.play(); mixer.update(Math.random() * 2); tmp.updateMatrixWorld(true);
+        m.traverse(o => { if (!o.isMesh) return; if (o.isSkinnedMesh) o.skeleton.update(); const g = o.geometry, P = g.attributes.position, U = g.attributes.uv, idx = g.index ? g.index.array : null; const n = idx ? idx.length : P.count;
+          const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { mat: o.material, p: [], u: [] }); const bk = buckets.get(key);
+          const cache = new Float32Array(P.count * 3); for (let k = 0; k < P.count; k++) { v.fromBufferAttribute(P, k); if (o.isSkinnedMesh) o.applyBoneTransform(k, v); v.applyMatrix4(o.matrixWorld); cache[k * 3] = v.x; cache[k * 3 + 1] = v.y; cache[k * 3 + 2] = v.z; }
+          for (let t = 0; t < n; t++) { const k = idx ? idx[t] : t; bk.p.push(cache[k * 3], cache[k * 3 + 1], cache[k * 3 + 2]); if (U) bk.u.push(U.getX(k), U.getY(k)); } });
+        mixer.stopAllAction(); }
+      S.remove(tmp);
+      for (const bk of buckets.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(bk.p, 3)); if (bk.u.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(bk.u, 2)); g.computeVertexNormals();
+        const mat = bk.mat.clone(); mat.skinning = false; const mesh = new THREE.Mesh(g, mat); mesh.userData.outlineParameters = { visible: false }; mesh.frustumCulled = false; S.add(mesh); } }
     // cargo pallet that goes first under its own parachute
-    this.pallet = new THREE.Mesh(new THREE.BoxGeometry(2, 1.2, 1.8), bagM); this.pallet.position.set(0, 0.6, 3.6); S.add(this.pallet);
+    this.pallet = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.2), bagM); this.pallet.position.set(0, 0.75, 3.8); S.add(this.pallet);
     // ---------------- outside pieces (main scene) ----------------
     const c17 = this.c17 = new THREE.Group(); const src = A.c17.clone(true); const box = new THREE.Box3().setFromObject(src); const ctr = box.getCenter(V());
     src.position.sub(ctr); src.traverse(o => { if (o.isMesh) o.material = toon(o.material.color ? o.material.color.getHex() : 0x6a7177); });
-    const inner = new THREE.Group(); inner.add(src); inner.scale.setScalar(0.4); inner.rotation.y = Math.PI; c17.add(inner); c17.visible = false; game.scene.add(c17);
+    const csz = box.getSize(V()); const inner = new THREE.Group(); inner.add(src); inner.scale.setScalar(53 / Math.max(csz.x, csz.z)); inner.rotation.y = Math.PI; c17.add(inner); c17.visible = false; game.scene.add(c17);
     this.chute = new THREE.Group(); const pc = A.parachute.clone(true); const pb = new THREE.Box3().setFromObject(pc); const ps = 8 / Math.max(pb.max.x - pb.min.x, pb.max.z - pb.min.z, 0.001);
     pc.traverse(o => { if (o.isMesh) o.material = new THREE.MeshToonMaterial({ vertexColors: !!o.geometry.attributes.color, color: o.geometry.attributes.color ? 0xffffff : 0x4d5a3a, gradientMap: toonRamp, side: THREE.DoubleSide }); });
     pc.scale.setScalar(ps); const pb2 = new THREE.Box3().setFromObject(pc); pc.position.set(-(pb2.min.x + pb2.max.x) / 2, -pb2.min.y, -(pb2.min.z + pb2.max.z) / 2); this.chute.add(pc); this.chute.visible = false; game.scene.add(this.chute);
     this.palletChute = pc.clone(true); this.palletChute.scale.multiplyScalar(0.45); this.palletChute.visible = false; this.scene.add(this.palletChute);
     // clouds: a band of soft sprites over the drop zone
     const ct = cloudTex(); this.clouds = new THREE.Group(); this.cloudList = [];
-    for (let i = 0; i < 70; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, color: 0x8e9ab0, transparent: true, depthWrite: false, opacity: 0.5, fog: false }));
-      const s = 50 + Math.random() * 90; m.scale.set(s, s * 0.6, 1); m.position.set((Math.random() - 0.5) * 520, 0, (Math.random() - 0.5) * 520); m.userData.h = 330 + Math.random() * 190; m.userData.r = s * 0.35; this.clouds.add(m); this.cloudList.push(m); }
+    for (let i = 0; i < 40; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, color: 0x8e9ab0, transparent: true, depthWrite: false, opacity: 0.5, fog: false }));
+      const s = 50 + Math.random() * 90; m.scale.set(s, s * 0.6, 1); m.position.set((Math.random() - 0.5) * 520, 0, (Math.random() - 0.5) * 520); m.userData.h = 760 + Math.random() * 220; m.userData.r = s * 0.35; this.clouds.add(m); this.cloudList.push(m); }
     this.clouds.visible = false; game.scene.add(this.clouds);
     this.active = false; this.stage = 'done';
+    this.dropXZ = [6, 585]; this.picks = null;
   }
+  // weapon chosen in the aircraft (Seoul): keys 1–7
+  showPick(on) { const el = document.getElementById('wpnPick'); if (!el) return; el.style.display = on ? 'block' : 'none'; if (on) this.renderPick(); }
+  renderPick() { const el = document.getElementById('wpnPick'); if (!el || !this.picks) return;
+    el.innerHTML = '<div class="t">강하 전 주무기 선택 — 숫자키</div>' + this.picks.map((k, n) => `<div class="w${this.choice === k ? ' on' : ''}"><kbd>${n + 1}</kbd> ${this.names[k]}</div>`).join(''); }
 
   start() {
     const g = this.game, p = g.player; this.active = true; this.stage = 'plane'; this.t = 0; this.rampK = 0; this.green = false; this.jumpIdx = 0; this.jumpT = 0;
-    this.pp = new THREE.Vector3(0, 0, -6.5); this.yaw = Math.PI; this.pitch = -0.05; // plane-local walker, facing the ramp (+z)
-    this.ramp.rotation.x = -Math.PI / 2 + 0.25; this.door.rotation.x = 0; this.pallet.position.set(0, 0.6, 3.6); this.pallet.visible = true; this.palletChute.visible = false;
-    this.troops.forEach((t, i) => { t.go = false; t.vy = 0; t.s.visible = true; t.s.position.set(i % 2 ? 0.55 : -0.55, 0, 2.2 - i * 1.15); t.mixer.stopAllAction(); t.mixer.clipAction(g.assets.clips.Idle).play(); });
+    this.pp = new THREE.Vector3(0, 0, -12.5); this.yaw = Math.PI; this.pitch = -0.05; // plane-local walker, facing the ramp (+z)
+    this.ramp.rotation.x = -Math.PI / 2 + 0.25; this.door.rotation.x = 0; this.pallet.position.set(0, 0.75, 3.8); this.pallet.visible = true; this.palletChute.visible = false;
     this.c17.visible = false; this.chute.visible = false; this.clouds.visible = false; this.chuteOpen = false; this.cloudK = 0;
     p.alive = true; p.hp = 100; p.airborne = false; g.camera.fov = 74; g.camera.updateProjectionMatrix();
     g.hud.banner('C-17 · 고도 4,200m', '강하 준비 — 야간투시경 지급 (착지 후 / 키)'); g.hud.objective('강하 준비 — 램프가 열리면 뛰어내려라', 1, 1);
+    if (this.picks) { this.choice = this.choice || 'm4'; this.showPick(true); }
     this.setOverlay(0);
   }
   setOverlay(alpha) { const el = document.getElementById('cloudFade'); if (el) el.style.opacity = alpha; }
@@ -99,28 +117,34 @@ export class Intro {
     this.deck.material.map.offset.y -= dt * 0.9; // clouds rushing past
     // pallet slides out first, then the stick of jumpers
     if (this.green && this.pallet.visible) { const pz = this.pallet.position; pz.z += dt * 6; if (pz.z > RAMP_Z) pz.y -= (pz.z - RAMP_Z) * dt * 3; if (pz.z > RAMP_Z + 6) { this.palletChute.visible = true; this.palletChute.position.copy(pz).add(new THREE.Vector3(0, 1.5, 0)); }
-      if (pz.z > RAMP_Z + 9) this.pallet.visible = false; }
+      if (pz.z > RAMP_Z + RL + 5) this.pallet.visible = false; }
     if (this.palletChute.visible) { this.palletChute.position.z += dt * 25; this.palletChute.position.y -= dt * 4; if (this.palletChute.position.z > 120) this.palletChute.visible = false; }
-    if (this.green) { this.jumpT -= dt; if (this.jumpT <= 0 && this.jumpIdx < this.troops.length && this.t > 8) { const t = this.troops[this.jumpIdx++]; t.go = true; t.mixer.stopAllAction(); if (t.run) t.run.play(); this.jumpT = 0.75; } }
+    if (this.green && this.troopsJump) { this.jumpT -= dt; if (this.jumpT <= 0 && this.jumpIdx < this.troops.length && this.t > 8) { const t = this.troops[this.jumpIdx++]; t.go = true; t.mixer.stopAllAction(); if (t.run) t.run.play(); this.jumpT = 0.32; } }
     for (const t of this.troops) { t.mixer.update(dt); if (!t.go || !t.s.visible) continue; const s = t.s.position; s.z += dt * 5.5; s.x *= 1 - dt * 2;
-      if (s.z > RAMP_Z) { s.y = -(s.z - RAMP_Z) * Math.tan(OPEN_ANG); } if (s.z > RAMP_Z + RAMP_LEN) { t.vy -= 14 * dt; s.y += t.vy * dt; s.z += dt * 10; } if (s.y < -40) t.s.visible = false; }
+      if (s.z > RAMP_Z) { s.y = -(s.z - RAMP_Z) * Math.tan(OPEN_ANG); } if (s.z > RAMP_Z + RL) { t.vy -= 14 * dt; s.y += t.vy * dt; s.z += dt * 10; } if (s.y < -40) t.s.visible = false; }
+    if (this.picks && inp.slot >= 0 && inp.slot < this.picks.length) { this.choice = this.picks[inp.slot]; this.renderPick(); sfx.click(); }
     // walk around the hold
     const f = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), r = V().set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const sp = inp.sprint ? 4.5 : 3; this.pp.addScaledVector(f, inp.mz * sp * dt).addScaledVector(r, inp.mx * sp * dt);
-    this.pp.x = Math.max(-2.1, Math.min(2.1, this.pp.x)); const maxZ = this.rampK >= 1 ? 99 : RAMP_Z - 0.4; this.pp.z = Math.max(-16.5, Math.min(maxZ, this.pp.z));
+    this.pp.x = Math.max(-2.1 * HK, Math.min(2.1 * HK, this.pp.x)); const maxZ = this.rampK >= 1 ? 99 : RAMP_Z - 0.4; this.pp.z = Math.max(RAMP_Z + HK * (-16.5 - RAMP_Z), Math.min(maxZ, this.pp.z));
     let fy = 0; if (this.pp.z > RAMP_Z) fy = -(this.pp.z - RAMP_Z) * Math.tan(OPEN_ANG);
-    if (this.pp.z > RAMP_Z + RAMP_LEN - 0.2) return this.jump();
+    if (this.pp.z > RAMP_Z + RL - 0.2) return this.jump();
     cam.position.set(this.pp.x, fy + 1.62 + Math.sin(this.t * 1.7) * 0.02, this.pp.z); cam.rotation.set(this.pitch, this.yaw, Math.sin(this.t * 0.8) * 0.01, 'YXZ'); cam.updateMatrixWorld();
   }
   jump() {
     const g = this.game, p = g.player; this.stage = 'fall'; this.t = 0; this.hint('<kbd>/</kbd> 낙하산 펼치기 · <kbd>WASD</kbd> 방향 조종');
-    const start = this.dropPos = new THREE.Vector3(6, 0, 585); const ground = heightAt(start.x, start.z);
+    this.showPick(false);
+    const start = this.dropPos = new THREE.Vector3(this.dropXZ[0], 0, this.dropXZ[1]); const ground = heightAt(start.x, start.z);
     p.pos.set(start.x, ground + 700, start.z); p.y = p.pos.y; this.fv = new THREE.Vector3(0, -2, -24); // still carrying the aircraft's speed (it flies north, -z)
     p.yaw = 0; p.pitch = 0.25; this.lookBackT = 1.6;
-    this.c17.visible = true; this.c17.position.set(start.x, p.pos.y + 8, start.z - 14); this.c17.rotation.set(0, 0, 0);
+    this.c17.visible = true; this.c17.position.set(start.x, p.pos.y + 14, start.z - 40); this.c17.rotation.set(0, 0, 0); this.c17yaw = 0; this.c17bank = 0;
     this.clouds.visible = true; this.clouds.position.set(start.x, ground, start.z - 120); for (const c of this.cloudList) c.position.y = c.userData.h;
     sfx.hurt(); g.hud.banner('강하!', '/ 키로 낙하산을 펴라 — 안 펴면 죽는다');
     if (g.chunks) g.chunks.update(p.pos.x, p.pos.z, true);
+  }
+  eject(pos, vel) { // bail out of the fighter: straight into freefall, keep weapons on landing
+    const g = this.game, p = g.player; this.active = true; this.stage = 'fall'; this.t = 0; this.chuteOpen = false; this.keepInv = true; this.chute.visible = false; this.cloudK = 0; this.lookBackT = 0;
+    p.pos.copy(pos); p.y = pos.y; this.fv = vel.clone(); p.pitch = -0.3; sfx.boom(4); g.hud.banner('비상 탈출!', '/ 키로 낙하산을 펴라'); this.hint('<kbd>/</kbd> 낙하산 펼치기 · <kbd>WASD</kbd> 방향 조종');
   }
   // -------- freefall & canopy --------
   updateFall(dt, inp) {
@@ -135,17 +159,19 @@ export class Intro {
       const hs = Math.hypot(this.fv.x, this.fv.z); const drag = hs > 16 ? 0.9 : 0.25; this.fv.x -= this.fv.x * drag * dt; this.fv.z -= this.fv.z * drag * dt;
       if (inp.chute) this.openChute();
       setWind(0.65, 0.85); g.shake = Math.max(g.shake, 0.05);
-      if (alt < 180 && Math.sin(this.t * 10) > 0) this.hint('<b style="color:#ff6a5a">지금 <kbd>/</kbd> 를 눌러 낙하산을 펴라!</b>'); else if (alt < 180) this.hint('');
+      if (alt < 260 && Math.sin(this.t * 10) > 0) this.hint('<b style="color:#ff6a5a">지금 <kbd>/</kbd> 를 눌러 낙하산을 펴라!</b>'); else if (alt < 260) this.hint('');
     } else {
-      this.chuteK = Math.min(1, this.chuteK + dt * 1.6); this.chute.scale.setScalar(0.15 + 0.85 * this.chuteK);
+      this.chuteK = Math.min(1, this.chuteK + dt * 0.65); const ck = this.chuteK * this.chuteK * (3 - 2 * this.chuteK); this.chute.scale.set(0.15 + 0.85 * ck, 0.3 + 0.7 * ck, 0.15 + 0.85 * ck);
       const fwd = inp.mz > 0 ? 8 : inp.mz < 0 ? 0.5 : 3.5; const want = f.clone().multiplyScalar(fwd).addScaledVector(r, inp.mx * 3);
-      this.fv.x += (want.x - this.fv.x) * dt * 1.2; this.fv.z += (want.z - this.fv.z) * dt * 1.2; this.fv.y += (-5.5 - this.fv.y) * Math.min(1, dt * 2.2);
+      this.fv.x += (want.x - this.fv.x) * dt * 1.2; this.fv.z += (want.z - this.fv.z) * dt * 1.2; { const drag = 0.06 + 0.55 * ck; this.fv.y += (-5.5 - this.fv.y) * Math.min(1, dt * drag); } // drag builds as the canopy fills
       setWind(0.18, 0.3);
       this.chute.position.set(p.pos.x, p.pos.y + 0.6, p.pos.z); this.chute.rotation.set(Math.sin(this.t * 1.3) * 0.04 - this.fv.length() * 0.004, p.yaw, Math.sin(this.t * 0.9) * 0.05 - inp.mx * 0.12);
     }
     p.pos.addScaledVector(this.fv, dt); p.pos.x = Math.max(BOUNDS.minX + 5, Math.min(BOUNDS.maxX - 5, p.pos.x)); p.pos.z = Math.max(BOUNDS.minZ + 5, Math.min(BOUNDS.maxZ - 5, p.pos.z)); p.y = p.pos.y;
     // the aircraft flies on
-    if (this.c17.visible) { this.c17.position.z -= 70 * dt; this.c17.position.y += 3 * dt; if (this.t > 30) this.c17.visible = false; }
+    if (this.c17.visible) { const c = this.c17; if (this.t > 3) { this.c17yaw = Math.min(Math.PI / 2, this.c17yaw + dt * 0.22); this.c17bank = Math.sin(this.c17yaw * 2) * 0.45; }
+      const sp = 85; c.position.x -= Math.sin(this.c17yaw) * sp * dt; c.position.z -= Math.cos(this.c17yaw) * sp * dt; c.position.y += 6 * dt; c.rotation.set(0.05, this.c17yaw, this.c17bank, 'YXZ');
+      if (c.position.x < BOUNDS.minX - 400 || c.position.z < BOUNDS.minZ - 400 || this.t > 45) c.visible = false; }  // gone once it has left the map
     // inside a cloud? fade to white-grey
     let fog = 0; const cp = this.clouds.position;
     for (const c of this.cloudList) { const dx = p.pos.x - (cp.x + c.position.x), dz = p.pos.z - (cp.z + c.position.z), dy = p.pos.y - (cp.y + c.position.y); const d = Math.hypot(dx, dz, dy * 2.2); if (d < c.userData.r) fog = Math.max(fog, 1 - d / c.userData.r); }
@@ -163,10 +189,13 @@ export class Intro {
   land(vy) {
     const g = this.game, p = g.player; const ground = heightAt(p.pos.x, p.pos.z); p.pos.y = p.y = ground; p.vy = 0; p.vel.set(this.fv.x * 0.3, 0, this.fv.z * 0.3);
     this.active = false; this.stage = 'done'; this.chute.visible = false; this.clouds.visible = false; this.setOverlay(0); this.alt(''); this.hint(''); setWind(0);
+    this.showPick(false);
+    if (this.picks && this.choice && !this.keepInv) { const W = this.weapons[this.choice]; p.inv.fill(null); p.inv[0] = { type: this.choice, mag: W.mag, reserve: this.choice === 'rpg' ? 4 : W.mag * 4 }; if (this.choice !== 'magnum') p.inv[1] = { type: 'magnum', mag: 6, reserve: 18 }; p.cur = 0; p.grenades = 2; }
     p.loadCur(); p.switchT = 0.5; g.camera.rotation.z = 0;
     if (vy > 14) { g.hud.banner('낙하산을 펴지 않았다', '추락사…'); p.damage(999, p.pos.clone().setY(p.pos.y - 2), g); return; }
     if (vy > 9) p.damage(Math.round((vy - 9) * 14), p.pos.clone().setY(p.pos.y - 2), g);
-    g.hud.banner('착지 완료', '가진 건 권총뿐 — 집·벙커·잔해에서 무기를 파밍하라. / 키: 야간투시경'); sfx.objective();
+    if (this.keepInv) { this.keepInv = false; g.hud.banner('착지 완료', '다시 진격하라'); return; }
+    g.hud.banner('착지 완료', this.picks ? `${this.names[this.choice]} + 권총 — 국립중앙박물관 집결지에서 진격하라. / 키: 야간투시경` : '가진 건 권총뿐 — 집·벙커·잔해에서 무기를 파밍하라. / 키: 야간투시경'); sfx.objective();
     g.hud.objective(g.mission.objText, 1, 1); g.mission.lastTxt = '';
   }
 }

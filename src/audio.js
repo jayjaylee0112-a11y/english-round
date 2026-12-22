@@ -56,6 +56,14 @@ export const sfx = {
 
 // looping wind (airdrop): level 0..1, brightness 0..1
 let wind = null;
+// jet engine: two detuned saw oscillators (whine + rumble) through a low-pass, no hiss
+let jetN = null;
+export function setJet(level, rpm = 0.5) {
+  if (!ctx) return;
+  if (!jetN) { const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.type = 'sawtooth'; o2.type = 'triangle'; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 1.2; const g = ctx.createGain(); g.gain.value = 0;
+    o1.connect(f); o2.connect(f); f.connect(g); g.connect(master); o1.start(); o2.start(); jetN = { o1, o2, f, g }; }
+  const t = ctx.currentTime; jetN.g.gain.setTargetAtTime(level * 0.16, t, 0.2); jetN.o1.frequency.setTargetAtTime(55 + rpm * 70, t, 0.3); jetN.o2.frequency.setTargetAtTime(420 + rpm * 900, t, 0.3); jetN.f.frequency.setTargetAtTime(500 + rpm * 1600, t, 0.3);
+}
 export function setWind(level, bright = 0.5) {
   if (!ctx) return;
   if (!wind) {
@@ -63,5 +71,5 @@ export function setWind(level, bright = 0.5) {
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.7; const g = ctx.createGain(); g.gain.value = 0;
     src.connect(f); f.connect(g); g.connect(master); src.start(); wind = { src, f, g };
   }
-  const t = ctx.currentTime; wind.g.gain.setTargetAtTime(level * 0.5, t, 0.15); wind.f.frequency.setTargetAtTime(300 + bright * 2400, t, 0.2);
+  const t = ctx.currentTime; wind.g.gain.setTargetAtTime(level * 0.32, t, 0.15); wind.f.frequency.setTargetAtTime(220 + bright * 1300, t, 0.2);
 }

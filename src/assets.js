@@ -67,11 +67,11 @@ function roundEmblem(img) {
 export async function loadAssets(onProgress, opts = {}) {
   const gl = new GLTFLoader();
   const files = ['soldier.glb', 'soldier_lo.glb', 'soldier_vlo.glb', 'm4.glb', 'ak.glb', opts.lowTanks ? 'abrams_lo.glb' : 'abrams.glb', 'v07.glb', opts.lowTanks ? 't90_lo.glb' : 't90.glb', 'ar15.glb', 'm249.glb', 'amr.glb', 'magnum.glb', 'rpg.glb', 'grenade.glb', 'slingshot.glb', 'm4_lo.glb', 'ak_lo.glb', 'ar15_lo.glb'];
-  if (opts.map3) files.push('c17.glb', 'parachute.glb', 'nvg.glb');
+  if (opts.map3) files.push('c17.glb', 'parachute.glb', 'nvg.glb', 'soldier_xlo.glb');
   const done = {}; let n = 0;
   const loadOne = f => new Promise((res, rej) => gl.load((window.ASSET_URLS && window.ASSET_URLS[f]) || ('assets/' + f), g => { n++; onProgress && onProgress(n / (files.length + 1)); res(g); }, undefined, rej));
   const all = await Promise.all(files.map(loadOne)); const [hi, lo, vlo, m4, ak, abrams, v07, t90, ar15, m249, amr, magnum, rpg, grenade, slingshot, m4lo, aklo, ar15lo] = all;
-  if (opts.map3) { done.c17 = all[18].scene; done.parachute = all[19].scene; done.nvg = all[20].scene; }
+  if (opts.map3) { done.c17 = all[18].scene; done.parachute = all[19].scene; done.nvg = all[20].scene; done.xloScene = all[21] && all[21].scene; }
   const emblemImg = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'assets/nk_emblem.png'; });
   onProgress && onProgress(1);
 
@@ -84,7 +84,7 @@ export async function loadAssets(onProgress, opts = {}) {
     }
   }
   done.clips = clips; done.gunScenes = { m4_lo: m4lo.scene, ak_lo: aklo.scene, ar15_lo: ar15lo.scene, m4: m4.scene, ak: ak.scene, ar15: ar15.scene, m249: m249.scene, amr: amr.scene, magnum: magnum.scene }; done.rpgScene = rpg.scene; done.grenadeScene = grenade.scene; done.slingshot = slingshot.scene; done.emblemImg = emblemImg;
-  done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; done.abrams = abrams.scene; done.v07 = v07.scene; done.t90 = t90.scene;
+  done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; if (done.xloScene) done.meshes.xlo = done.xloScene; done.abrams = abrams.scene; done.v07 = v07.scene; done.t90 = t90.scene;
   return done;
 }
 
@@ -147,7 +147,7 @@ function attachPatch(root, side, canvas, h, round, along = 0.45) {
   const right = new THREE.Vector3().crossVectors(axis.clone().negate(), out).normalize();
   patch.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, axis.clone().negate(), out));
   patch.position.copy(pos).addScaledVector(out, 1.2);
-  root.add(patch); patch.updateMatrixWorld(); arm.attach(patch);
+  patch.name = 'PATCH'; root.add(patch); patch.updateMatrixWorld(); arm.attach(patch);
 }
 
 // Build a template soldier (cm units, at origin) for a side, with rifle + patches

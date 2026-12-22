@@ -4,9 +4,10 @@ import { toon, toonRamp } from './assets.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { height2, colorAt2, gridLines, layout2, BOUNDS2 } from './world2.js';
 import { height3, BOUNDS3 } from './world3.js';
+import { height4, BOUNDS4 } from './world4.js';
 
 export const MAPSTATE = { id: 1 };
-export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); }
+export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); }
 
 export const BOUNDS = { minX: -40, maxX: 40, minZ: -110, maxZ: 46 };
 // hills: 89고지 (west), 112고지 (east), 147고지 (objective), plus the berm the enemy tank hides behind
@@ -19,7 +20,10 @@ const sstep = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 
 // ---------- terrain height (analytic, used by everything that stands on the ground) ----------
 export const roadX = z => 3 + Math.sin(z * 0.05) * 2;
-export function heightAt(x, z) { return MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
+// underground spaces (subway station): floors used only by whoever is below the surface there (or always, for the stairwell)
+export const UNDER = { zones: [] };
+export function groundAt(x, z, y) { const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || y < h - 1.2)) return u.floor(x, z); return h; }
+export function heightAt(x, z) { return MAPSTATE.id === 4 ? height4(x, z) : MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
 function height1(x, z) {
   let h = 0;
   for (const H of HILLS) { const hr = Math.hypot((x - H.x) / H.sx, z - H.z); if (hr < H.flat + H.slope) h += H.top * sstep(1 - (hr - H.flat) / H.slope); }
@@ -343,6 +347,19 @@ function mergeStatic(scene, keep, quality) {
 }
 
 // ---------- geometry helpers ----------
+// building footprints: a Box3 can carry .poly = [x0,z0,x1,z1,...] (a vertical prism between min.y and max.y)
+export function pointInPoly(P, x, z) { let ins = false; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const xi = P[i], zi = P[i + 1], xj = P[j], zj = P[j + 1]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins; } return ins; }
+function polyHit(o, d, t0, t1, b) { // first t in [t0,t1] where the segment is inside the prism
+  const P = b.poly; const y = t => o.y + d.y * t; const inY = t => { const yy = y(t); return yy >= b.min.y && yy <= b.max.y; };
+  if (pointInPoly(P, o.x + d.x * t0, o.z + d.z * t0) && inY(t0)) return t0;
+  let best = -1;
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+    const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az; const den = d.x * ez - d.z * ex; if (Math.abs(den) < 1e-9) continue;
+    const wx = ax - o.x, wz = az - o.z; const t = (wx * ez - wz * ex) / den, u = (wx * d.z - wz * d.x) / den;
+    if (u < 0 || u > 1 || t < t0 || t > t1) continue; if (!inY(t)) continue; if (best < 0 || t < best) best = t;
+  }
+  return best;
+}
 export function segmentHitsBox(o, d, len, b) {
   if (b.max.x < b.min.x) return -1; // empty box (inactive vehicle)
   let tmin = 0, tmax = len;
@@ -352,7 +369,7 @@ export function segmentHitsBox(o, d, len, b) {
     if (t1 > t2) [t1, t2] = [t2, t1];
     tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return -1;
   }
-  return tmin;
+  return b.poly ? polyHit(o, d, tmin, tmax, b) : tmin;
 }
 // first t where the ray dips below the terrain (or -1)
 export function terrainHit(o, d, len) {
@@ -377,9 +394,19 @@ export function hasLOS(colliders, a, b) {
   const d = b.clone().sub(a); const len = d.length(); d.divideScalar(len);
   return rayWorld(colliders, a, d, len - 0.05) < 0;
 }
+function pushOutPoly(b, p, r) {
+  if (p.x < b.min.x - r || p.x > b.max.x + r || p.z < b.min.z - r || p.z > b.max.z + r) return;
+  const P = b.poly; let bd = 1e9, bx = 0, bz = 0;
+  for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az; const L = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((p.x - ax) * ex + (p.z - az) * ez) / L)); const cx = ax + ex * t, cz = az + ez * t; const dd = (p.x - cx) ** 2 + (p.z - cz) ** 2; if (dd < bd) { bd = dd; bx = cx; bz = cz; } }
+  const inside = pointInPoly(P, p.x, p.z); const dist = Math.sqrt(bd);
+  if (inside) { const k = dist > 1e-6 ? (dist + r) / dist : 1; p.x += (bx - p.x) * k; p.z += (bz - p.z) * k; }
+  else if (dist < r && dist > 1e-6) { p.x = bx + (p.x - bx) / dist * r; p.z = bz + (p.z - bz) / dist * r; }
+}
 export function collideCircle(colliders, p, r, y0, y1) {
   for (const b of colliders) {
     if (y1 < b.min.y || y0 > b.max.y - 0.35) continue;
+    if (b.poly) { pushOutPoly(b, p, r); continue; }
     const cx = Math.max(b.min.x, Math.min(p.x, b.max.x)), cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
     let dx = p.x - cx, dz = p.z - cz; const d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -396,6 +423,12 @@ export function coverSpots(colliders) {
   const spots = [];
   const inside = (x, y, z) => colliders.some(b => x > b.min.x - 0.25 && x < b.max.x + 0.25 && z > b.min.z - 0.25 && z < b.max.z + 0.25 && y + 1 > b.min.y && y < b.max.y);
   for (const b of colliders) {
+    if (b.poly) { // building: one spot outside the middle of each long wall
+      const P = b.poly; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], L = Math.hypot(ex, ez); if (L < 5) continue;
+        let nx = ez / L, nz = -ex / L; const mx = (P[i] + P[j]) / 2, mz = (P[i + 1] + P[j + 1]) / 2; if (pointInPoly(P, mx + nx * 0.5, mz + nz * 0.5)) { nx = -nx; nz = -nz; }
+        const x = mx + nx * 0.7, z = mz + nz * 0.7; spots.push({ p: new THREE.Vector3(x, heightAt(x, z), z), n: new THREE.Vector3(nx, 0, nz), h: 3, box: b, taken: null }); }
+      continue;
+    }
     const gyc = heightAt((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2);
     const h = b.max.y - gyc; if (h < 0.7 || b.min.y > gyc + 0.4) continue; // must stand on the ground and be at least waist high
     const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;

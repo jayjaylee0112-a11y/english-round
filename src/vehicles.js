@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon, toonRamp } from './assets.js';
 import { SCHEMES, paintHull, paintTurret, paintSlingshotPart } from './paint.js';
-import { heightAt, hasLOS } from './world.js';
+import { heightAt, hasLOS, rayWorld } from './world.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sfx } from './audio.js';
 
@@ -121,7 +121,7 @@ export class Vehicle {
   drive(dt, game) {
     if (!this.path.length || this.disabled) { this.vel = 0; return; }
     const w = this.path[this.wp]; const to = new THREE.Vector3(w.x - this.pos.x, 0, w.z - this.pos.z); const dist = to.length();
-    if (dist < 1.2) {
+    if (dist < (this.reach || 1.2)) {
       if (w.hold && w.hold(game)) { this.vel = Math.max(0, this.vel - dt * 3); return; }
       if (this.wp < this.path.length - 1) this.wp++; else if (this.loop) this.wp = 0; else { this.vel = 0; return; }
       return;
@@ -244,7 +244,8 @@ export class BattleTank extends Vehicle {
       this.scanT = 0.5 + Math.random() * 0.3; let best = null, bd = 1e9;
       for (const v of game.vehicles) if (v.team === foe && v.active && !v.dead && !v.noTankTarget) { const d = v.pos.distanceTo(this.pos); if (d < 130 && d - 25 < bd && losIgnoring(game, tt, v.center().setY(v.pos.y + 1.6), this, v)) { bd = d - 25; best = { v }; } }
       const units = this.team === 'enemy' ? [game.player, ...(game.allies || [])] : game.enemies;
-      for (const u of units) { if (!u.alive || (u === game.player && game.player.inVehicle)) continue; const d = u.pos.distanceTo(this.pos); if (d < 85 && d < bd && losIgnoring(game, tt, u.chest(V()), this)) { bd = d; best = { u }; } }
+      for (const u of units) { if (!u.alive || (u === game.player && game.player.inVehicle)) continue;  // the player's vehicle is already in game.vehicles
+ const d = u.pos.distanceTo(this.pos); if (d < 85 && d < bd && losIgnoring(game, tt, u.chest(V()), this)) { bd = d; best = { u }; } }
       this.tgt = best;
     }
     const T = this.tgt; this.aiming = false;
@@ -253,7 +254,7 @@ export class BattleTank extends Vehicle {
     const off = this.aimAt(tp, dt);
     const isPlayer = T.u === game.player || (T.v && T.v.driver);
     if (off < 0.06 && this.cd <= 0) {
-      this.aimT += dt; const tel = isPlayer && this.team === 'enemy' ? (game.map === 3 ? 1.9 : 1.3) : 0.4;
+      this.aimT += dt; const tel = isPlayer && this.team === 'enemy' ? (game.map >= 3 ? 1.9 : 1.3) : 0.4;
       if (isPlayer && this.team === 'enemy') { this.aiming = true; this.glint.visible = Math.sin(this.aimT * 25) > -0.2; this.glint.position.copy(this.muzzle()); }
       if (this.aimT > tel) {
         this.aimT = 0; this.glint.visible = false; this.cd = this.reload * (0.85 + Math.random() * 0.35);
@@ -276,7 +277,51 @@ export class BattleTank extends Vehicle {
   }
 }
 
-// ---------- factories ----------
+// ---------- armored Humvee (V-07 model, ROK paint) with a roof machine gun ----------
+// Player: E to drive, mouse aims the roof gun, hold click to fire. AI crews drive it along the route and their gunner fires on NK troops.
+const _mv = new THREE.Vector3();
+export function mgBurst(game, v, to, byPlayer, spread = 0.02) { // one MG round from the roof gun toward a point
+  const m = v.muzzle(_mv.clone()); const dir = to.clone().sub(m).normalize(); dir.x += (Math.random() - 0.5) * spread; dir.y += (Math.random() - 0.5) * spread; dir.z += (Math.random() - 0.5) * spread; dir.normalize();
+  const own = v.box.clone(); v.box.makeEmpty(); let t = rayWorld(game.colliders, m, dir, 160); v.box.copy(own); if (t < 0) t = 160;
+  let hitE = null; for (const en of game.enemies) { if (en.dead) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < t && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.55) { t = tt; hitE = en; } }
+  const at = m.clone().addScaledVector(dir, t); game.fx.tracer(m, at); game.fx.muzzle(m, 1.4); if (!hitE && game.fx.impact) game.fx.impact(at, dir.clone().negate());
+  if (hitE) { const k = hitE.damage(byPlayer ? 34 : 26, v.pos, game); if (byPlayer) { game.player.hits++; game.hud.hitmarker(k, false); if (k) { game.player.kills++; game.onKill(hitE, false, 'player'); } } else if (k && game.onUnitKilled) game.onUnitKilled(hitE, v); }
+  else for (const o of game.vehicles) if (o.team === 'enemy' && o.active && !o.dead && o.box.distanceToPoint(at) < 0.5) { o.damage(byPlayer ? 2 : 1, game, byPlayer); if (byPlayer) game.hud.hitmarker(o.dead, false); break; }
+  return at;
+}
+export class ArmoredTruck extends Vehicle {
+  update(dt, game) {
+    if (!this.active || this.dead) return;
+    if (this.driver) this.driver.driveVehicle(this, dt); else if (this.crew) this.drive(dt, game); else this.vel = 0;
+    this.place(); this.cd -= dt; this.heat = Math.max(0, (this.heat || 0) - dt * 14); if (this.overheat && this.heat < 20) this.overheat = false;
+    if (this.crew && !(this.driver && this.driver.mgFiring)) this.gunner(dt, game);
+  }
+  gunner(dt, game) {
+    if ((this.scanT = (this.scanT || 0) - dt) <= 0) { this.scanT = 0.35 + Math.random() * 0.2; const m = this.muzzle(V()); let best = null, bd = 75;
+      for (const e of game.enemies) { if (e.dead || e.sleep || e.active === false) continue; const d = e.pos.distanceTo(this.pos); if (d < bd && hasLOS(game.colliders, m, e.chest(V()))) { bd = d; best = e; } }
+      this.tgt = best; }
+    const e = this.tgt; if (!e || e.dead) { if (!this.driver) this.aimAt(this.center().add(new THREE.Vector3(Math.sin(this.yaw) * 30, 1.5, Math.cos(this.yaw) * 30)), dt); return; }
+    const tp = e.chest(V()); const off = this.aimAt(tp, dt);
+    if (off < 0.12 && this.cd <= 0 && !this.overheat) { this.burstN = (this.burstN || 0) + 1; this.cd = 0.11; this.heat += 1.6; if (this.heat > 100) this.overheat = true;
+      mgBurst(game, this, tp, false, 0.045); sfx.m4far(this.pos.distanceTo(game.player.pos)); if (this.burstN > 6 + Math.random() * 6) { this.burstN = 0; this.cd = 0.9 + Math.random() * 0.8; } }
+  }
+}
+export function makeJeep(game, pos, yaw, name, crew = false, path = []) {
+  const sc = game.assets.v07; const bodyN = sc.getObjectByName('Body'), turN = sc.getObjectByName('Turret');
+  const hull = bake(bodyN, null, g => paintHull(g, SCHEMES.ally)); const tur = bake(turN, null, g => paintTurret(g, SCHEMES.ally));
+  const pivot = new THREE.Group(); pivot.position.copy(turN.position); pivot.add(tur);
+  const tb = new THREE.Box3().setFromObject(tur);
+  if (crew) { // gunner standing in the roof hatch (one merged, vertex-coloured mesh)
+    const parts = [], put = (geo, hex, x, y, z) => { geo.translate(x, y, z); if (geo.index) geo = geo.toNonIndexed(); const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); geo.deleteAttribute('uv'); parts.push(geo); };
+    put(new THREE.BoxGeometry(0.5, 0.65, 0.32), 0x4d5a3a, 0, 0.33, 0); put(new THREE.SphereGeometry(0.15, 8, 6), 0xc99a78, 0, 0.8, 0); put(new THREE.SphereGeometry(0.19, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), 0x3c4630, 0, 0.84, 0);
+    for (const s of [-1, 1]) put(new THREE.BoxGeometry(0.13, 0.13, 0.55), 0x4d5a3a, s * 0.22, 0.5, 0.25);
+    const g = new THREE.Mesh(mergeGeometries(parts, false), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp }));
+    g.position.set(0, tb.max.y - pivot.position.y - 0.15, (tb.min.z + tb.max.z) / 2 - 0.55); g.scale.setScalar(1.15); pivot.add(g);
+  }
+  const v = new ArmoredTruck(game, { kind: 'jeep', team: 'ally', hull, turret: pivot, muzzleLocal: new THREE.Vector3(0, (tb.min.y + tb.max.y) / 2 + 0.1, tb.max.z), pos, yaw, path, speed: 6.5, turnRate: 0.9, turretRate: 2.4, hp: 220, maxHp: 220, name: name || '험비', separate: true });
+  v.drivable = true; v.gun = 'mg'; v.maxSpeed = 15; v.revSpeed = 5; v.turn = 1.15; v.radius = 1.9; v.crew = crew; v.heat = 0; return v;
+}
+
 export function makeSlingshot(game, pos, yaw) {
   const model = bake(game.assets.slingshot, 0x56603f, (g, n) => paintSlingshotPart(g, n, SCHEMES.aa));
   const pivot = new THREE.Group();

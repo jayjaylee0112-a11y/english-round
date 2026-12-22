@@ -78,7 +78,7 @@ export class Mission {
   }
 
   makePickup(p) {
-    const grp = new THREE.Group(); const y = heightAt(p.x, p.z);
+    const grp = new THREE.Group(); const y = p.y !== undefined ? p.y : heightAt(p.x, p.z);
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 0.7), toon(p.kind === 'rpg' ? 0x4b5a36 : 0x5a5a3a)); box.position.y = 0.3; grp.add(box);
     const band = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.1, 0.72), toon(0xd8b540)); band.position.y = 0.42; grp.add(band);
     if (p.kind === 'rpg') { const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), toon(0x4b5236)); tube.rotation.z = Math.PI / 2; tube.position.y = 0.68; grp.add(tube);
@@ -179,7 +179,7 @@ export class Mission {
     let obj;
     if (item.type === 'rpg') { obj = new THREE.Group(); obj.add(new THREE.Mesh(paintedRpg(this.g.assets), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp }))); obj.rotation.x = Math.PI / 2; }
     else { obj = gunModel(this.g.assets, item.type, true); obj.scale.setScalar(0.01); obj.rotation.set(0, Math.random() * 6, Math.PI / 2); }
-    obj.position.set(pos.x, heightAt(pos.x, pos.z) + 0.07, pos.z); this.g.scene.add(obj);
+    obj.position.set(pos.x, (item.atY !== undefined ? item.atY : heightAt(pos.x, pos.z)) + 0.07, pos.z); this.g.scene.add(obj);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.g.fx.glowTex, color: 0xffd060, transparent: true, depthWrite: false, opacity: 0.35 })); glow.scale.setScalar(1.2); obj.add(glow); glow.scale.divide(obj.scale);
     this.drops.push({ ...item, obj });
   }

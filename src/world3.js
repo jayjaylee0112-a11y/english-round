@@ -2,7 +2,7 @@
 // Terrain is analytic (height3) and streamed in 80 m chunks with LOD; only chunks near the player are built.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { toon } from './assets.js';
+import { toon, toonRamp } from './assets.js';
 
 export const BOUNDS3 = { minX: -175, maxX: 175, minZ: -712, maxZ: 612 };
 export const HILL_A = { x: 0, z: -290, top: 125, flat: 16, slope: 115 };
@@ -107,7 +107,7 @@ function colorAt3(x, z, h, sl, detailed) {
 
 // ---- terrain meshes
 export const CH = 80, CX0 = -200, CZ0 = -720, NCX = 5, NCZ = 17;
-const groundMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: null });
+const groundMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp });
 function buildGrid(xs, zs, detailed, skirt) {
   const nx = xs.length, nz = zs.length; const N = nx * nz; const extra = skirt ? 2 * (nx + nz) : 0;
   const pos = new Float32Array((N + extra) * 3), col = new Float32Array((N + extra) * 3);
@@ -145,10 +145,15 @@ export function buildFarMesh() { // whole map, coarse, sunk below the detailed c
 const MAT = { plank: toon(0x4a3a28), plank2: toon(0x3f3122), duck: toon(0x574631), bag: toon(0x76664a), bag2: toon(0x675a40), rock: toon(0x67645c), rock2: toon(0x56544d), pine: toon(0x2c3d2a), pine2: toon(0x34472f), trunk: toon(0x3d2f22),
   burnt: toon(0x222018), conc: toon(0x7a7a74), conc2: toon(0x66665f), wire: toon(0x55554f), metal: toon(0x4b4f4a), wood: toon(0x5b4630), tent: toon(0x4b5236) };
 export { MAT };
-function addMerged(group, list) { // list of {geo, mat, m: Matrix4}
-  const byMat = new Map(); for (const it of list) { if (!byMat.has(it.mat)) byMat.set(it.mat, []); const g = it.geo.clone(); g.applyMatrix4(it.m); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); byMat.get(it.mat).push(g.index ? g.toNonIndexed() : g); }
-  for (const [mat, gs] of byMat) { const mg = mergeGeometries(gs, false); if (!mg) continue; const mesh = new THREE.Mesh(mg, mat); group.add(mesh); gs.forEach(g => g.dispose()); }
+// one draw call per chunk: every prop's material colour is baked into vertex colours and merged into a single mesh
+export const propMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp });
+export function mergeColored(list) { // list of {geo, mat|color, m: Matrix4}
+  const gs = []; const c = new THREE.Color();
+  for (const it of list) { let g = it.geo.clone(); g.applyMatrix4(it.m); for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); if (g.index) g = g.toNonIndexed();
+    c.copy(it.color || it.mat.color); const n = g.attributes.position.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); gs.push(g); }
+  const mg = gs.length ? mergeGeometries(gs, false) : null; gs.forEach(g => g.dispose()); return mg ? new THREE.Mesh(mg, propMat) : null;
 }
+function addMerged(group, list) { const m = mergeColored(list); if (m) group.add(m); }
 const G = { box: new THREE.BoxGeometry(1, 1, 1), bag: (() => { const g = new THREE.CapsuleGeometry(0.17, 0.5, 2, 6); g.rotateZ(Math.PI / 2); g.scale(1, 0.62, 1.15); return g; })(),
   rock: new THREE.DodecahedronGeometry(1, 0), cone: new THREE.ConeGeometry(1, 1, 6), cyl: new THREE.CylinderGeometry(1, 1, 1, 6), coil: new THREE.TorusGeometry(0.4, 0.03, 3, 10) };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();

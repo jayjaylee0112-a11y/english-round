@@ -134,6 +134,8 @@
   #pauseHint { position: absolute; left: 22px; top: 112px; font-size: 11px; color: rgba(255,255,255,.55); }
   @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } #compass { display: none; } }
 
+  #wpnPick { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); display: none; background: rgba(10,14,20,.72); border: 1px solid rgba(255,255,255,.15); border-radius: 10px; padding: 12px 14px; font: 600 15px system-ui, sans-serif; color: #dfe6ee; min-width: 210px; }
+  #wpnPick .t { font-weight: 800; color: #ffd36a; margin-bottom: 8px; } #wpnPick .w { padding: 4px 6px; border-radius: 6px; } #wpnPick .w.on { background: rgba(255,211,106,.22); color: #fff; }
   #cloudFade { position: fixed; inset: 0; background: #b9c3d2; opacity: 0; pointer-events: none; z-index: 3; transition: opacity .1s; }
   #altMeter { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); font: 800 22px/1.2 system-ui, sans-serif; color: #e8f0ff; text-shadow: 0 2px 6px #000; display: none; letter-spacing: .5px; }
   #dropHint { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); font: 700 18px system-ui, sans-serif; color: #fff; text-shadow: 0 2px 6px #000; display: none; background: rgba(0,0,0,.35); padding: 8px 14px; border-radius: 8px; }
@@ -162,7 +164,7 @@
   <div id="nadeWarn">⚠ 수류탄!</div>
   <div id="tankWarn">⚠ 적 전차가 당신을 조준 중! 엄폐하라</div>
   <div id="banner"></div><div id="toast"></div>
-  <div id="altMeter"></div><div id="dropHint"></div>
+  <div id="altMeter"></div><div id="dropHint"></div><div id="wpnPick"></div>
   <div id="marker"><i></i><span id="markerDist"></span></div>
   <div id="boss"><div id="bossName"></div><div class="bossBar"><div id="bossFill"></div></div></div>
   <div id="capture"><div id="capText"></div><div class="capBar"><div id="capFill"></div></div></div>
@@ -190,17 +192,20 @@
       <span>마우스 / 터치패드</span><span>시점 (클릭하면 화면에 고정)</span>
       <span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span><span>키보드로 시점 돌리기 (마우스 없을 때)</span>
       <span>왼쪽 클릭 / <kbd>F</kbd></span><span>사격</span>
-      <span>오른쪽 클릭 / <kbd>Z</kbd></span><span>조준 (Z는 켜고 끄기)</span>
+      <span>오른쪽 클릭 / <kbd>E</kbd></span><span>조준 (E는 켜고 끄기)</span>
       <span><kbd>R</kbd></span><span>재장전</span>
       <span><kbd>G</kbd></span><span>수류탄</span>
       <span><kbd>1</kbd>~<kbd>8</kbd> / <kbd>Q</kbd> / 휠</span><span>인벤토리 무기 선택 (8칸)</span>
-      <span><kbd>E</kbd> / <kbd>X</kbd></span><span>떨어진 총 줍기 / 지금 든 무기 버리기</span>
+      <span><kbd>Z</kbd> / <kbd>X</kbd></span><span>떨어진 총 줍기 / 지금 든 무기 버리기</span>
       <span><kbd>Tab</kbd></span><span>인벤토리 열기</span>
       <span><kbd>Shift</kbd></span><span>달리기</span>
       <span><kbd>C</kbd> / <kbd>Ctrl</kbd></span><span>앉기</span>
       <span><kbd>Space</kbd></span><span>점프</span>
-      <span><kbd>E</kbd> (전차 옆)</span><span>아군 전차 탑승·하차</span>
+      <span><kbd>Z</kbd> (차량·전투기 옆)</span><span>전차·험비·전투기 탑승·하차</span>
       <span><kbd>/</kbd></span><span>낙하산 펼치기 (강하 중) · 야간투시경 (착지 후)</span>
+      <span><kbd>H</kbd></span><span>경로 안내 화살표 켜기/끄기</span>
+      <span>KF-16 (박물관 서쪽 활주로)</span><span><kbd>W</kbd>/<kbd>S</kbd> 스로틀 · 마우스 피치·롤 · <kbd>A</kbd>/<kbd>D</kbd> 러더 · 클릭 기관포 · <kbd>Space</kbd> 폭탄 · <kbd>V</kbd> 시점 · 공중에서 <kbd>Z</kbd> 비상탈출</span>
+      <span>RC 조종기 (LiteRadio 2 SE)</span><span>USB 연결 · Mode 2 · 스위치로 기관포/폭탄 · <kbd>I</kbd> 피치 반전 · <kbd>U</kbd> 스로틀 반전</span>
     </div></div>
     <div class="box"><h3>설정</h3>
       <div class="row">그래픽 품질 <select id="optQuality"><option value="low">저 (기본·크롬북)</option><option value="medium">중</option><option value="high">고</option></select></div>

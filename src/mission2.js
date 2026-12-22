@@ -24,9 +24,11 @@ export class Mission2 extends Mission {
   unit(side, x, z, yaw, cfg) {
     const g = this.g; const tpl = side === 'nk' ? g.tplNk : side === 'us' ? g.tplUs : g.tplAlly;
     const team = side === 'nk' ? 'enemy' : 'ally';
-    const e = new Enemy(tpl, g.assets.clips, g, V3(x, z), yaw, { team, accuracy: 0.8, damage: 8, runSpeed: 4.2, coverTime: 1.3 + Math.random() * 1.6, ...cfg });
+    const ecfg = { team, accuracy: 0.8, damage: 8, runSpeed: 4.2, coverTime: 1.3 + Math.random() * 1.6, ...cfg };
+    const pool = this.pool && this.pool[side]; const reused = pool && pool.length > 0;
+    const e = reused ? pool.pop().reuse(V3(x, z), yaw, ecfg) : new Enemy(tpl, g.assets.clips, g, V3(x, z), yaw, ecfg);
     e.name = cfg.name || (team === 'enemy' ? '북한군 소총수' : '아군'); e.zone = cfg.zone || null; e.side = side;
-    if (!g.q.shadows) { const b = new THREE.Mesh(g.blobGeo, g.blobMat); b.rotation.x = -Math.PI / 2; b.position.y = 0.02; e.root.add(b); }
+    if (!g.q.shadows && !reused) { const b = new THREE.Mesh(g.blobGeo, g.blobMat); b.name = 'BLOB'; b.rotation.x = -Math.PI / 2; b.position.y = 0.02; e.root.add(b); }
     return e;
   }
   addEnemy(e, active) { const g = this.g; if (active) { g.enemies.push(e); g.scene.add(e.root); } else { e.active = false; this.dormant.push(e); } return e; }
@@ -165,6 +167,7 @@ export class Mission2 extends Mission {
 
   splash(pos, R, dInf, dVeh, src, directVeh) {
     const g = this.g, p = g.player; const up = pos.clone().setY(pos.y + 0.4); const byP = src === 'player' || src === 'playerTank';
+    if (src === 'enemy' && p.alive && p.inVehicle && p.inVehicle.kind === 'jeep') { const d = pos.distanceTo(p.inVehicle.center()); if (d < R + 1.5) p.inVehicle.damage(Math.round(dInf * 0.35 * (1 - d / (R + 1.5))), g); }
     if ((src === 'enemy' || src === 'player') && p.alive && !p.inVehicle) { const d = pos.distanceTo(p.chest()); if (d < R && hasLOS(g.colliders, up, p.chest())) p.damage(Math.round(dInf * 0.75 * (1 - d / R)), pos, g); }
     if (src !== 'enemy') for (const e of g.enemies) {
       if (e.dead) continue; const c = e.pos.clone().setY(e.pos.y + 1); const d = pos.distanceTo(c);

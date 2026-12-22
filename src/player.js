@@ -1,9 +1,10 @@
 // First-person player: movement, collision, weapon (M4 viewmodel using the soldier's own arms), aim assist.
+import { mgBurst } from './vehicles.js';
 import * as THREE from 'three';
 import { Soldier } from './enemy.js';
 import { toonRamp, gunModel, toon } from './assets.js';
 import { paintedRpg } from './paint.js';
-import { collideCircle, rayWorld, heightAt } from './world.js';
+import { collideCircle, rayWorld, heightAt, groundAt } from './world.js';
 import { sfx } from './audio.js';
 
 const V = () => new THREE.Vector3();
@@ -100,7 +101,7 @@ export class Player {
     this.armR = [bn('RightArm'), bn('RightForeArm'), bn('RightHand')]; this.armL = [bn('LeftArm'), bn('LeftForeArm'), bn('LeftHand')];
   }
   get hasRPG() { return this.inv.some(w => w && w.type === 'rpg'); }
-  resetInventory() { this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map === 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
+  resetInventory() { this.inv = new Array(8).fill(null); this.inv[0] = this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
   saveCur() { const w = this.inv[this.cur]; if (!w) return; if (w.type === 'rpg') { w.mag = this.rpgLoaded; w.reserve = this.rpgAmmo; } else { w.mag = this.mag; w.reserve = this.reserve; } }
   loadCur() {
     const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = WEAPONS[this.weapon] || WEAPONS.m4;
@@ -142,14 +143,14 @@ export class Player {
     this.baseQ = q.clone();
   }
   eye(out = V()) { return out.set(this.pos.x, this.y + 1.62 - this.crouchK * 0.6, this.pos.z); }
-  chest(out = V()) { return out.set(this.pos.x, this.y + 1.25 - this.crouchK * 0.45, this.pos.z); }
+  chest(out = V()) { if (this.inVehicle) return this.inVehicle.turretTop(out).add(V().set(0, 0.35, 0)); return out.set(this.pos.x, this.y + 1.25 - this.crouchK * 0.45, this.pos.z); }
   forward(out = V()) { return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
   rightVec(out = V()) { return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); }
 
   damage(n, fromPos, game) {
     if (!this.alive) return;
     if (this.inVehicle) { this.inVehicle.damage(n * 0.2, game); return; }
-    if (game.map === 3) { if (this.protectT > 0) return; n *= 0.45; } // easier on the long map; spawn protection after respawn
+    if (game.map >= 3) { if (this.protectT > 0) return; n *= 0.45; } // easier on the long map; spawn protection after respawn
     this.hp -= n; this.regenT = 4; sfx.hurt(); game.hud.damageFrom(fromPos);
     if (this.hp <= 0) { this.hp = 0; this.alive = false; game.onPlayerDeath(); }
   }
@@ -171,6 +172,7 @@ export class Player {
     if (!this.alive) { this.cam.position.lerp(this.eye().setY(this.y + 0.4), dt * 2); return; }
     if (this.protectT > 0) this.protectT -= dt;
     if (this.inVehicle) { this.updateTank(dt, inp); return; }
+    if (this.inJet) { const j = this.inJet; j.fly(dt, inp); if (this.inJet && inp.interact) this.exitJet(); return; }
     // --- look ---
     let sens = inp.lookScale;
     const at = game.settings.aimAssist ? this.assistTarget(this.ads ? 5 : 8) : null;
@@ -191,19 +193,19 @@ export class Player {
     const sp = this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6;
     const fwd = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = this.rightVec();
     const wish = V().addScaledVector(fwd, inp.mz).addScaledVector(right, inp.mx); if (wish.lengthSq() > 1) wish.normalize();
-    const floor0 = heightAt(this.pos.x, this.pos.z); const ground = this.y <= floor0 + 0.06;
+    const floor0 = groundAt(this.pos.x, this.pos.z, this.y); const ground = this.y <= floor0 + 0.06;
     const acc = ground ? 12 : 3; this.vel.x += (wish.x * sp - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wish.z * sp - this.vel.z) * Math.min(1, dt * acc);
     const ox = this.pos.x, oz = this.pos.z;
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
     collideCircle(game.colliders, this.pos, 0.38, this.y + 0.1, this.y + 1.7 - this.crouchK * 0.6);
-    let floor = heightAt(this.pos.x, this.pos.z);
+    let floor = groundAt(this.pos.x, this.pos.z, this.y);
     { const md = Math.hypot(this.pos.x - ox, this.pos.z - oz); if (ground && md > 1e-4) { const grade = (floor - floor0) / md; // steep uphill is slow going
-      if (grade > 0.6) { const k = Math.max(0.22, 1.5 - grade * 0.85); this.pos.x = ox + (this.pos.x - ox) * k; this.pos.z = oz + (this.pos.z - oz) * k; floor = heightAt(this.pos.x, this.pos.z); } } }
+      if (grade > 0.6) { const k = Math.max(0.22, 1.5 - grade * 0.85); this.pos.x = ox + (this.pos.x - ox) * k; this.pos.z = oz + (this.pos.z - oz) * k; floor = groundAt(this.pos.x, this.pos.z, this.y); } } }
     if (inp.jump && ground && !this.crouch) this.vy = 4.6;
     if (ground && this.vy <= 0 && this.y - floor < 0.7) { this.y = floor; this.vy = 0; }   // stick to slopes
     else { this.vy -= 13 * dt; this.y += this.vy * dt; }
     if (this.y < floor) { const land = -this.vy; this.y = floor; this.vy = 0; if (land > 11) { this.damage(Math.round((land - 11) * 9), this.pos.clone().setY(this.y - 1), game); if (this.alive) game.hud.toast('낙하 충격!'); } }
-    this.airborne = this.y > floor + 0.06; this.pos.y = this.y;
+    this.airborne = this.y > floor + 0.06; this.pos.y = this.y; this.underground = floor < heightAt(this.pos.x, this.pos.z) - 1.2;
     this.speed2d = Math.hypot(this.vel.x, this.vel.z);
     this.bobT += dt * this.speed2d * (this.sprint ? 1.25 : 1.6) * (ground ? 1 : 0);
     // --- weapon ---
@@ -214,9 +216,11 @@ export class Player {
     if (inp.cycle) { for (let k = 1; k < 8; k++) { const j = (this.cur + inp.cycle * k + 8) % 8; if (this.inv[j]) { this.equip(j); break; } } }
     if (inp.drop) this.dropCurrent();
     this.nearDrop = this.game.mission.nearestDrop(this.pos);
-    this.nearTank = null;
+    this.nearTank = null; this.nearJet = null;
+    if (!this.nearDrop && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;
     if (!this.nearDrop) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2) { this.nearTank = v; break; }
     if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
+    else if (inp.interact && this.nearJet) { this.enterJet(this.nearJet); return; }
     else if (inp.interact && this.nearTank) { this.enterVehicle(this.nearTank); return; }
     this.switchT = Math.max(0, (this.switchT || 0) - dt);
     if (GUN_KINDS.includes(this.weapon)) {
@@ -295,14 +299,26 @@ export class Player {
     this.pitch += W.recoil * (this.ads ? 0.7 : 1) * (0.8 + Math.random() * 0.4); this.yaw += (Math.random() - 0.5) * 0.006;
   }
   // ---------- driving an allied tank ----------
+  enterJet(j) {
+    this.inJet = j; j.pilot = this; j.camP = null; this.nearJet = null; this.ads = false;
+    this.game.hud.banner('KF-16 탑승', 'W/S 스로틀 · 마우스 피치·롤 · A/D 러더 · 클릭 기관포 · Space 폭탄 · V 시점 · Z 하차(공중이면 비상탈출) · 조종기(LiteRadio) 연결 가능');
+  }
+  exitJet() {
+    const j = this.inJet; if (!j) return; const g = this.game;
+    if (j.onGround && j.speed < 3) { this.inJet = null; j.pilot = null; const r = new THREE.Vector3(1, 0, 0).applyQuaternion(j.q).setY(0).normalize(); this.pos.copy(j.pos).addScaledVector(r, 5.5); this.pos.y = this.y = heightAt(this.pos.x, this.pos.z); this.vy = 0; this.yaw = Math.atan2(-r.x, -r.z) + Math.PI; this.pitch = 0; g.camera.up.set(0, 1, 0); return; }
+    if (j.onGround) { g.hud.toast('멈춘 뒤에 내릴 수 있다'); return; }
+    // in the air: eject and come down under the parachute; the empty jet flies on until it crashes
+    this.inJet = null; j.pilot = null; j.ghost = true; g.camera.up.set(0, 1, 0);
+    if (g.intro) g.intro.eject(j.pos.clone().add(new THREE.Vector3(0, 4, 0)), j.fwd().multiplyScalar(j.speed * 0.25).add(new THREE.Vector3(0, 10, 0)));
+  }
   enterVehicle(v) {
     this.saveCur(); this.inVehicle = v; v.driver = this; v.glint.visible = false; this.reloading = 0; this.ads = false; this.adsK = 0;
     this.tankCd = 0.5; this.tankZoom = 0; this.camDist = 10; this.vin = null; this.nearTank = null;
     this.yaw = Math.atan2(-Math.sin(v.yaw + v.turretYaw), -Math.cos(v.yaw + v.turretYaw)) + Math.PI * 0; this.yaw = v.yaw + v.turretYaw + Math.PI; this.pitch = -0.08;
-    this.game.hud.banner('전차 탑승', 'W/S 전진·후진 · A/D 차체 회전 · 마우스 포탑 · 클릭 주포 · 우클릭 조준경 · E 하차'); sfx.click();
+    this.game.hud.banner(v.gun === 'mg' ? '험비 탑승' : '전차 탑승', v.gun === 'mg' ? 'W/S 전진·후진 · A/D 핸들 · 마우스 기관총 조준 · 클릭(누르고 있기) 사격 · Z 하차' : 'W/S 전진·후진 · A/D 차체 회전 · 마우스 포탑 · 클릭 주포 · 우클릭 조준경 · Z 하차'); sfx.click();
   }
   exitVehicle(forced = false) {
-    const v = this.inVehicle; if (!v) return; v.driver = null; this.inVehicle = null; v.vel = 0;
+    const v = this.inVehicle; if (!v) return; v.driver = null; this.inVehicle = null; v.vel = 0; this.mgFiring = false; if (v.reroute && !v.dead) v.reroute();
     const side = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw));
     for (const s of [1, -1, 0]) { const p = v.pos.clone().addScaledVector(side, s ? s * 3.4 : 0).add(s ? new THREE.Vector3() : new THREE.Vector3(-Math.sin(v.yaw) * 5, 0, -Math.cos(v.yaw) * 5)); collideCircle(this.game.colliders, p, 0.4, heightAt(p.x, p.z) + 0.1, heightAt(p.x, p.z) + 1.7); this.pos.copy(p); if (p.distanceTo(v.pos) > 2.8) break; }
     this.y = heightAt(this.pos.x, this.pos.z); this.pos.y = this.y; this.vel.set(0, 0, 0); this.pitch = 0;
@@ -330,16 +346,19 @@ export class Player {
     this.aimPoint = this.cam.position.clone().addScaledVector(cf, t);
     v.turretRate = 1.25; v.aimAt(this.aimPoint, dt);
     this.pos.copy(v.pos); this.y = v.pos.y;
-    if (inp.firePressed && this.tankCd <= 0) this.fireTankGun(v);
+    this.mgFiring = false;
+    if (v.gun === 'mg') { if (inp.fire && !v.overheat && this.fireCd <= 0) { this.fireCd = 0.085; this.mgFiring = true; v.heat += 2.2; if (v.heat > 100) { v.overheat = true; game.hud.banner('기관총 과열!', '잠시 식혀라'); }
+        mgBurst(game, v, this.aimPoint, true, this.tankZoom > 0.5 ? 0.008 : 0.02); sfx.m4(); this.pitch += 0.002; game.noiseAt = this.pos.clone(); game.noiseT = 0.3; } else if (inp.fire) this.mgFiring = true; }
+    else if (inp.firePressed && this.tankCd <= 0) this.fireTankGun(v);
     else if (inp.firePressed) sfx.click();
     if (inp.interact) { this.exitVehicle(false); return; }
   }
   driveVehicle(v, dt) {
     const inp = this.vin || { mz: 0, mx: 0 };
-    const want = inp.mz > 0 ? 5.6 : inp.mz < 0 ? -2.6 : 0; v.vel += (want - v.vel) * Math.min(1, dt * (want === 0 ? 2.2 : 1.1));
-    v.yaw -= inp.mx * 0.75 * dt * (inp.mz < 0 ? -1 : 1);
+    const want = inp.mz > 0 ? (v.maxSpeed || 5.6) : inp.mz < 0 ? -(v.revSpeed || 2.6) : 0; v.vel += (want - v.vel) * Math.min(1, dt * (want === 0 ? 2.2 : 1.1));
+    v.yaw -= inp.mx * (v.turn || 0.75) * dt * (inp.mz < 0 ? -1 : 1) * Math.min(1, 0.3 + Math.abs(v.vel) / 6);
     v.pos.x += Math.sin(v.yaw) * v.vel * dt; v.pos.z += Math.cos(v.yaw) * v.vel * dt;
-    v.box.makeEmpty(); const before = v.pos.clone(); collideCircle(this.game.colliders, v.pos, 2.6, v.pos.y + 0.3, v.pos.y + 2.5);
+    v.box.makeEmpty(); const before = v.pos.clone(); collideCircle(this.game.colliders, v.pos, v.radius || 2.6, v.pos.y + 0.3, v.pos.y + 2.5);
     if (before.distanceTo(v.pos) > 0.02) v.vel *= 0.6;
   }
   fireTankGun(v) {

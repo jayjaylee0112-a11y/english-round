@@ -11,11 +11,14 @@ export class Soldier {
   constructor(template, clips) {
     this.model = cloneSoldier(template);
     this.root = new THREE.Group(); this.root.add(this.model); this.model.scale.setScalar(0.01);
+    // frustum-cull soldiers again (template turned it off): a generous fixed sphere so animations never pop
+    this.model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = true; o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 90, 0), 170); } });
     this.mixer = new THREE.AnimationMixer(this.model); this.actions = {}; this.clips = clips; this.cur = null;
     for (const [k, c] of Object.entries(clips)) this.actions[k] = this.mixer.clipAction(c);
     const b = n => this.model.getObjectByName('mixamorig' + n);
     this.bones = { hips: b('Hips'), spine: b('Spine'), spine1: b('Spine1'), spine2: b('Spine2'), head: b('Head'), neck: b('Neck') };
     this.rifle = this.model.getObjectByName('RIFLE');
+    if (this.rifle) this.rifleHome = { parent: this.rifle.parent, proto: template.getObjectByName('RIFLE'), p: this.rifle.position.clone(), q: this.rifle.quaternion.clone(), s: this.rifle.scale.clone() };
   }
   play(name, { fade = 0.2, once = false, speed = 1, restart = false } = {}) {
     const a = this.actions[name]; if (!a) return;
@@ -42,6 +45,22 @@ export class Enemy extends Soldier {
     this.speed2d = 0; this.crouch = false; this.inCoverTime = 0; this.isUnit = true;
   }
   get alive() { return !this.dead; }
+  // object pooling: bring a removed soldier back to life instead of building a new one (no clone / mixer / texture work at spawn)
+  reuse(pos, yaw, cfg) {
+    const R = this.rifleHome;
+    if (!this.rifle || this.rifle.parent !== R.parent) { const r = R.proto.clone(true); r.position.copy(R.p); r.quaternion.copy(R.q); r.scale.copy(R.s); R.parent.add(r); this.rifle = r; }
+    this.rifle.visible = true; this.lodParts = null;
+    this.cfg = cfg; this.team = cfg.team || 'enemy'; this.pos.copy(pos); this.yaw = yaw; this.root.position.copy(pos); this.root.rotation.y = yaw; this.root.visible = true;
+    Object.assign(this, { hp: 100, dead: false, state: 'idle', alert: false, t: 0, stateT: 0, cover: null, burst: 0, fireCd: 0, lastSeen: null, flinch: 0, pitch: 0, grenadeCd: 6 + Math.random() * 6,
+      dropT: 0, active: true, T: null, retarget: 0, drop: null, deadT: 0, seeT: 0, seeFor: null, seeCache: false, sleep: false, dashT: 0, sideT: 0, stuckT: 0, followT: 0, thrown: false });
+    this.vel.set(0, 0, 0); this.mixer.stopAllAction(); this.cur = null; this.play('Idle', { fade: 0 }); this.mixer.setTime(Math.random() * 3);
+    return this;
+  }
+  // distance LOD: far soldiers drop the small extra meshes (arm patches, blob shadow, rifle) → fewer draw calls
+  applyLod(d) {
+    if (!this.lodParts) { this.lodParts = { patch: [], blob: null, rifle: null }; this.root.traverse(o => { if (o.name === 'PATCH') this.lodParts.patch.push(o); else if (o.name === 'BLOB') this.lodParts.blob = o; else if (o.name === 'RIFLE') this.lodParts.rifle = o; }); }
+    const L = this.lodParts; for (const p of L.patch) p.visible = d < 16; if (L.blob) L.blob.visible = d < 32; if (L.rifle && !this.dead) L.rifle.visible = d < 55;
+  }
   nextRoute() { const c = this.cfg; if (c.route && c.ri < c.route.length - 1) { c.ri++; c.goal = c.route[c.ri]; return true; } return false; }
   chest(out = V()) { return this.bones.spine2.getWorldPosition(out); }
   // choose who to fight: nearest visible hostile (player and/or units of the other team)
@@ -138,7 +157,7 @@ export class Enemy extends Soldier {
     const pl = this.T || game.player; if (this.team !== 'enemy' && (pl === game.player || !pl.alive)) return; const m = this.muzzleWorld(V()); const target = pl.chest(V()).clone();
     const dist = m.distanceTo(target);
     let p = this.cfg.accuracy * (0.75 - dist * 0.009) - (pl.speed2d > 3 ? 0.15 : 0) - (pl.crouch ? 0.08 : 0);
-    if (pl === game.player && game.map === 3) p *= 0.75;
+    if (pl === game.player && game.map >= 3) p *= 0.75;
     p = Math.max(0.05, Math.min(0.6, p));
     const los = hasLOS(game.colliders, m, target);
     const hit = los && Math.random() < p;
@@ -160,7 +179,9 @@ export class Enemy extends Soldier {
       this.deadT = (this.deadT || 0) + dt; if (this.deadT < 5) this.mixer.update(dt); this.root.position.copy(this.pos); return;
     }
     if ((this.retarget -= dt) <= 0 || !this.T || !this.T.alive) { this.T = this.pickTarget(game); this.retarget = 0.6 + Math.random() * 0.4; }
-    const player = this.T; const sees = player.alive && this.canSeePlayer(game);
+    // line-of-sight is the costly check: refresh it every 0.12–0.2 s (staggered per soldier) instead of every frame
+    if ((this.seeT = (this.seeT || 0) - dt) <= 0 || this.seeFor !== this.T) { this.seeT = 0.12 + Math.random() * 0.08; this.seeFor = this.T; this.seeCache = this.T.alive && this.canSeePlayer(game); }
+    const player = this.T; const sees = player.alive && this.seeCache;
     if (this.cfg.follow && !sees && (this.followT = (this.followT || 0) - dt) <= 0) { // keep up with the player
       this.followT = 0.8; const f = game.player, off = this.cfg.followOff;
       const fy = f.yaw, tx = f.pos.x + off.x * Math.cos(fy) + off.z * Math.sin(fy), tz = f.pos.z - off.x * Math.sin(fy) + off.z * Math.cos(fy);
@@ -231,7 +252,10 @@ export class Enemy extends Soldier {
     }
     if (this.cur !== anim) this.play(anim, { fade: 0.2, speed: speedAnim });
     this.animAcc = (this.animAcc || 0) + dt; const camD = this.pos.distanceTo(game.player.cam.position);
-    if (camD < 40 || (this.animFlip = !this.animFlip)) { this.mixer.update(this.animAcc); this.animAcc = 0; }
+    if ((this.lodT = (this.lodT || 0) - dt) <= 0) { this.lodT = 0.4 + Math.random() * 0.2; this.applyLod(camD); }
+    const onScreen = this.root.visible && game.inView(this.pos);
+    this.animN = ((this.animN || 0) + 1) & 3;
+    if (onScreen ? (camD < 40 || (this.animN & 1)) : this.animN === 0) { this.mixer.update(this.animAcc); this.animAcc = 0; }
     // procedural aim pitch + hit flinch on top of the animation
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; this.root.updateMatrixWorld();
     if (this.state !== 'idle' && this.state !== 'seekCover' && this.state !== 'advance') {

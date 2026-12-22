@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Mission2 } from './mission2.js';
 import { heightAt, hasLOS } from './world.js';
-import { ROUTE3, FACTORIES3, trenchZ3, allLootSpots, MAT, corridorX } from './world3.js';
+import { ROUTE3, FACTORIES3, trenchZ3, allLootSpots, MAT, corridorX, mergeColored } from './world3.js';
 import { makeBattleAbrams, makeBattleT90 } from './vehicles.js';
 import { WEAPONS } from './player.js';
 import { toon } from './assets.js';
@@ -42,7 +42,7 @@ class Core {
 }
 
 export class Mission3 extends Mission2 {
-  constructor(game) { super(game); this.capLabel = ''; this.loot = allLootSpots(); }
+  constructor(game) { super(game); this.capLabel = ''; this.ROUTE = ROUTE3; this.CPS = CPS; this.FACT = FACTORIES3; if (game.map === 3) this.loot = allLootSpots(); }
   buildFactory(f, small = false) { // hall with a doorway toward the route, the core inside
     const g = this.g, y = heightAt(f.x, f.z); const W = small ? 11 : 16, D = small ? 9 : 13, H = small ? 5.5 : 8, t = 0.6; const face = f.team === 'enemy' ? 1 : -1; // doorway faces south (+z) for NK, north for ROK
     const mat = f.team === 'enemy' ? toon(0x6b5e52) : toon(0x5d6670), roofM = toon(0x3e3a36), grp = new THREE.Group();
@@ -53,21 +53,24 @@ export class Mission3 extends Mission2 {
     const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 9, 8), roofM); chim.position.set(f.x + W / 2 - 2, y + H + 4, f.z - face * 3); grp.add(chim);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), new THREE.MeshBasicMaterial({ color: f.team === 'enemy' ? 0xb8282a : 0xf2f2f2, side: THREE.DoubleSide })); flag.position.set(f.x - W / 2 + 1.5, y + H + 2.6, f.z + face * (D / 2 - 0.5)); grp.add(flag);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 4, 5), toon(0x999999)); pole.position.set(f.x - W / 2 + 0.3, y + H + 1.5, f.z + face * (D / 2 - 0.5)); grp.add(pole);
+    // bake the building into one mesh (flag stays separate) → 2 draw calls instead of ~10
+    grp.updateMatrixWorld(true); const parts = []; for (const o of [...grp.children]) if (o.isMesh && o.material.isMeshToonMaterial) { parts.push({ geo: o.geometry, color: o.material.color, m: o.matrixWorld.clone() }); grp.remove(o); }
+    const baked = mergeColored(parts); if (baked) grp.add(baked);
     g.scene.add(grp);
     const core = new Core(g, f); if (f.team === 'ally') core.noTankTarget = true; if (small) { core.hp = core.maxHp = 320; }
     return { ...f, grp, core, door: V3(f.x, f.z + face * (D / 2 + 3)), timer: 2 + Math.random() * 3, guards: [] };
   }
   routeFrom(ri, dir, endRi, spread) { // route points with a personal lateral offset
     const pts = []; const off = (Math.random() - 0.5) * 2 * spread;
-    for (let i = ri; dir > 0 ? i <= endRi : i >= endRi; i += dir) { const [x, z] = ROUTE3[i]; const top = i === 0 || i === 4 ? 0.25 : 1; pts.push(V3(x + off * top, z + (Math.random() - 0.5) * 6)); }
+    for (let i = ri; dir > 0 ? i <= endRi : i >= endRi; i += dir) { const [x, z] = this.ROUTE[i]; const top = this.topRi && this.topRi.includes(i) ? 0.25 : (i === 0 || i === 4) && !this.topRi ? 0.25 : 1; pts.push(V3(x + off * top, z + (Math.random() - 0.5) * 6)); }
     return pts;
   }
   spawn(f, guard = false) {
     const g = this.g; const nk = f.team === 'enemy'; const d = f.door; const x = d.x + (Math.random() - 0.5) * 4, z = d.z + (Math.random() - 0.5) * 2;
     let cfg;
     if (guard) cfg = { hold: true, crouch: false, alertAlways: false, accuracy: 0.9, name: nk ? '북한군 경비병' : undefined };
-    else if (nk) { const r = this.routeFrom(f.ri, 1, ROUTE3.length - 1, 22); cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.8, runSpeed: 4.2 }; }
-    else { const tgt = this.targetFactory(); const end = tgt ? tgt.ri : 0; const r = f.ri > end ? this.routeFrom(f.ri - 1, -1, end, 20) : [tgt ? tgt.core.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 16, 0, 10)) : f.door.clone()]; cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.65, damage: 7, runSpeed: 4.4, noGrenade: true, holdOnArrive: true }; }
+    else if (nk) { const r = this.routeFrom(f.ri, 1, this.ROUTE.length - 1, this.spread || 22); cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.8, runSpeed: 4.2 }; }
+    else { const tgt = this.targetFactory(); const end = tgt ? tgt.ri : 0; const r = f.ri > end ? this.routeFrom(f.ri - 1, -1, end, this.spread || 20) : [tgt ? tgt.core.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 16, 0, 10)) : f.door.clone()]; cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.65, damage: 7, runSpeed: 4.4, noGrenade: true, holdOnArrive: true }; }
     const name = nk ? cfg.name || '북한군 소총수' : `국군 ${ROK_SUR[Math.floor(Math.random() * ROK_SUR.length)]} ${ROK_RANKS[Math.floor(Math.random() * 5)]}`;
     const e = this.unit(nk ? 'nk' : 'rok', x, z, nk ? 0 : Math.PI, { ...cfg, name });
     if (!nk) e.hp = 150;
@@ -107,10 +110,14 @@ export class Mission3 extends Mission2 {
     for (const [x, z] of this.loot) { let r = R() * tot, type = 'm4'; for (const [k, w] of table) { if ((r -= w) < 0) { type = k; break; } }
       if (type === 'ammo') this.pickups.push(this.makePickup({ kind: 'ammo', x, z })); else this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: type === 'rpg' ? 3 : WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z)); }
     for (const [x, z] of [[4, 545], [-6, 548], [10, 470]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
-    this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.done = false; this.phase = 0;
+    this.pool = { nk: [], rok: [], us: [] }; this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.done = false; this.phase = 0;
     this.objText = '북한군 공장 코어 3개를 모두 파괴하라'; g.hud.objective(this.objText, 1, 1); this.lastTxt = '';
+    this.makeCheckpoints();
+  }
+  makeCheckpoints() {
+    const g = this.g;
     if (this.cpObjs) for (const o of this.cpObjs) g.scene.remove(o.grp);
-    this.cpObjs = CPS.map(([x, z, name], i) => { // flare beacon: pole + light
+    this.cpObjs = this.CPS.map(([x, z, name], i) => { // flare beacon: pole + light
       const grp = new THREE.Group(); grp.position.copy(V3(x, z));
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), toon(0x888888)); pole.position.y = 1.3; grp.add(pole);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0x777777 })); lamp.position.y = 2.7; grp.add(lamp);
@@ -139,16 +146,19 @@ export class Mission3 extends Mission2 {
       for (const list of [g.enemies, g.allies]) for (const e of list) if (!e.sleep) e.root.visible = e.pos.distanceTo(p.pos) < seeFar + 12; }
     if ((this.combatT -= dt) <= 0) { this.combatT = 1; this.abstractCombat(); }
     // tidy corpses
-    if ((this.cullT -= dt) <= 0) { this.cullT = 2; for (const list of [g.enemies, g.allies]) for (let i = list.length - 1; i >= 0; i--) { const e = list[i]; if (e.dead && (e.deadT || 0) > 9 || (e.dead && e.sleep)) { g.scene.remove(e.root); list.splice(i, 1); } }
-      for (const d of this.drops) d.obj.visible = d.obj.position.distanceTo(p.pos) < 95; for (const k of this.pickups) if (k.group) k.group.visible = k.group.position.distanceTo(p.pos) < 95; }
+    if ((this.cullT -= dt) <= 0) { this.cullT = 2; for (const list of [g.enemies, g.allies]) for (let i = list.length - 1; i >= 0; i--) { const e = list[i]; if (e.dead && (e.deadT || 0) > 9 || (e.dead && e.sleep)) { g.scene.remove(e.root); list.splice(i, 1); const pl = this.pool[e.side || (e.team === 'enemy' ? 'nk' : 'rok')]; if (pl && pl.length < 30) pl.push(e); } }
+      const lootFar = Math.min(95, seeFar + 15);
+      for (const d of this.drops) d.obj.visible = d.obj.position.distanceTo(p.pos) < lootFar; for (const k of this.pickups) if (k.group) k.group.visible = k.group.position.distanceTo(p.pos) < lootFar;
+      for (const f of this.factories) f.core.root.visible = f.core.pos.distanceTo(p.pos) < 160;
+      this.cpObjs.forEach((o, i) => { o.grp.visible = i === this.cpIndex + 1 || o.grp.position.distanceTo(p.pos) < 140; }); }
     // checkpoints
     if (p.alive) for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (Math.hypot(p.pos.x - c.x, p.pos.z - c.z) < 12) { this.unlockCp(i); break; } }
     for (const o of this.cpObjs) o.glow.scale.setScalar(3 + Math.sin(this.t * 4) * 0.4);
     // NK soldiers that reach the ROK factory sabotage its core
     for (const f of this.factories) { if (f.team !== 'ally' || f.core.dead) continue; const c = f.core;
       for (const e of g.enemies) if (!e.dead && !e.sleep && e.pos.distanceTo(c.pos) < 12) c.damage(5 * dt, g); }
-    const left = this.factories.filter(f => f.team === 'enemy' && !f.core.dead).length;
-    const txt = `남은 코어 ${left}/3 · 아군 ${nRok} · 적 ${nNk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; }
+    const nkTotal = this.factories.filter(f => f.team === 'enemy').length; const left = this.factories.filter(f => f.team === 'enemy' && !f.core.dead).length;
+    const txt = `남은 코어 ${left}/${nkTotal} · 아군 ${nRok} · 적 ${nNk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; }
   }
   updateSleep(e, force) {
     const p = this.g.player.pos; const d = Math.hypot(e.pos.x - p.x, e.pos.z - p.z);
@@ -175,12 +185,12 @@ export class Mission3 extends Mission2 {
       if (byPlayer) g.player.kills++;
       // ROK troops that were heading here retarget the next factory
       const tgt = this.targetFactory();
-      if (tgt) { for (const a of g.allies) if (!a.dead && a.cfg.route) { const r = this.routeFrom(Math.max(tgt.ri, Math.min(16, this.nearestRi(a.pos))), -1, tgt.ri, 20); a.cfg.route = r; a.cfg.ri = 0; a.cfg.goal = r[0]; a.cfg.hold = false; } }
+      if (tgt) { for (const a of g.allies) if (!a.dead && a.cfg.route) { const r = this.routeFrom(Math.max(tgt.ri, Math.min(this.ROUTE.length - 1, this.nearestRi(a.pos))), -1, tgt.ri, this.spread || 20); a.cfg.route = r; a.cfg.ri = 0; a.cfg.goal = r[0]; a.cfg.hold = false; } }
       else if (left === 0) { this.done = true; setTimeout(() => g.end(true), 2500); }
     } else if (f && f.small) { g.hud.banner(`${f.name} 파괴됨!`, '이곳에서는 더 이상 국군이 나오지 않는다'); }
     else { g.hud.banner('국군 기지 코어 파괴됨', '기지가 함락되었다…'); this.done = true; setTimeout(() => g.end(false), 2500); }
   }
-  nearestRi(pos) { let bi = 0, bd = 1e9; ROUTE3.forEach(([x, z], i) => { const d = Math.hypot(pos.x - x, pos.z - z); if (d < bd) { bd = d; bi = i; } }); return bi; }
+  nearestRi(pos) { let bi = 0, bd = 1e9; this.ROUTE.forEach(([x, z], i) => { const d = Math.hypot(pos.x - x, pos.z - z); if (d < bd) { bd = d; bi = i; } }); return bi; }
 
   marker() { const p = this.g.player.pos; const f = this.factories.filter(f => f.team === 'enemy' && !f.core.dead).sort((a, b) => a.core.pos.distanceTo(p) - b.core.pos.distanceTo(p))[0]; return f ? f.core.center().add(new THREE.Vector3(0, 6, 0)) : null; }
   boss() { const p = this.g.player.pos; const c = this.factories.find(f => f.team === 'enemy' && !f.core.dead && f.core.pos.distanceTo(p) < 60); if (c) return c.core;
@@ -192,10 +202,10 @@ export class Mission3 extends Mission2 {
     if (i <= this.cpIndex) return; this.cpIndex = i; const c = this.cpObjs[i]; const y = heightAt(c.x, c.z);
     this.cp = { pos: new THREE.Vector3(c.x, y, c.z), y, yaw: 0, phase: 0 };
     this.cpObjs.forEach((o, k) => { const col = k === i ? 0x40ff60 : k < i ? 0x2f7a3a : 0x777777; o.lamp.material.color.set(col); o.glow.material.color.set(col); o.glow.material.opacity = k === i ? 0.9 : 0.5; });
-    if (!silent) { this.g.hud.toast(`체크포인트 확보: ${c.name} (${i + 1}/${CPS.length}) — 국군 전진기지 건설`); sfx.objective(); }
+    if (!silent) { this.g.hud.toast(`체크포인트 확보: ${c.name} (${i + 1}/${this.CPS.length}) — 국군 전진기지 건설`); sfx.objective(); }
     if (i > 0 && !c.base) { // a forward ROK factory right behind the checkpoint: reinforcements now come from here
       const fz = c.z + 10, fx = c.x; const f = this.buildFactory({ team: 'ally', x: fx, z: fz, name: `국군 전진기지 (${c.name})`, ri: this.nearestRi(new THREE.Vector3(fx, 0, fz)) }, true);
-      f.small = true; f.timer = 1.5; this.factories.push(f); this.g.vehicles.push(f.core); c.base = f; if (this.g.chunks) this.g.chunks.dirty = true; }
+      f.small = true; f.timer = 1.5; this.factories.push(f); this.g.vehicles.push(f.core); c.base = f; if (this.onNewFactory) this.onNewFactory(f); if (this.g.chunks) this.g.chunks.dirty = true; }
   }
   respawn() { // back to the ROK base
     const g = this.g, p = g.player; if (p.inVehicle) p.exitVehicle(false);
