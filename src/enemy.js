@@ -1,7 +1,7 @@
 // North Korean soldier AI: idle -> alert -> move to cover -> peek & shoot bursts -> (grenade) ; hit flinch ; death
 import * as THREE from 'three';
 import { cloneSoldier } from './assets.js';
-import { hasLOS, collideCircle, rayWorld, heightAt } from './world.js';
+import { hasLOS, collideCircle, rayWorld, heightAt, groundAt } from './world.js';
 import { sfx } from './audio.js';
 
 const V = () => new THREE.Vector3();
@@ -90,6 +90,8 @@ export class Enemy extends Soldier {
 
   damage(amount, fromPos, game) {
     if (this.dead) return false;
+    if (this.puppet) { this.flinch = 1; if (!game.mp.applying) game.mp.hitUnit(this, amount, amount >= 90); return false; }   // multiplayer: the host decides
+    if (this.squadMate) { amount *= 0.35; this.lastHitT = game.elapsed || 0; }
     this.hp -= amount; this.flinch = 1; this.alert = true; this.lastSeen = fromPos.clone();
     if (this.state === 'idle') this.setState('seekCover', game);
     if (this.hp <= 0) { this.die(game); return true; }
@@ -149,15 +151,15 @@ export class Enemy extends Soldier {
     collideCircle(game.colliders, this.pos, 0.35, this.pos.y + 0.1, this.pos.y + 1.7);
     // stuck against something? sidestep around it for a moment
     if (Math.hypot(this.pos.x - bx, this.pos.z - bz) < Math.min(len, speed * dt) * 0.35) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 0.5) { this.stuckT = 0; this.sideT = 1.4; this.sideDir = Math.random() < 0.5 ? -1 : 1; } } else this.stuckT = 0;
-    this.pos.y = heightAt(this.pos.x, this.pos.z);
+    this.pos.y = groundAt(this.pos.x, this.pos.z, this.pos.y);
     for (const o of (game.allUnits || game.enemies)) if (o !== this && !o.dead) { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, dd = Math.hypot(dx, dz); if (dd < 0.7 && dd > 1e-3) { this.pos.x += dx / dd * (0.7 - dd) * 0.5; this.pos.z += dz / dd * (0.7 - dd) * 0.5; } }
     return false;
   }
   shoot(game) {
-    const pl = this.T || game.player; if (this.team !== 'enemy' && (pl === game.player || !pl.alive)) return; const m = this.muzzleWorld(V()); const target = pl.chest(V()).clone();
+    const pl = this.T || game.player; if (this.team !== 'enemy' && (pl === game.player || pl.isRemote || !pl.alive)) return; const m = this.muzzleWorld(V()); const target = pl.chest(V()).clone();
     const dist = m.distanceTo(target);
     let p = this.cfg.accuracy * (0.75 - dist * 0.009) - (pl.speed2d > 3 ? 0.15 : 0) - (pl.crouch ? 0.08 : 0);
-    if (pl === game.player && game.map >= 3) p *= 0.75;
+    if ((pl === game.player || pl.isRemote) && game.map >= 3) p *= 0.75;
     p = Math.max(0.05, Math.min(0.6, p));
     const los = hasLOS(game.colliders, m, target);
     const hit = los && Math.random() < p;
@@ -171,8 +173,20 @@ export class Enemy extends Soldier {
     if (hit) { const killed = pl.damage(this.cfg.damage * (pl.isUnit ? 1.7 : 1), this.pos, game); if (killed && pl.isUnit && game.onUnitKilled) game.onUnitKilled(pl, this); }
     else if (pl === game.player && los && dist < 40 && Math.random() < 0.3) sfx.whiz(pan);
   }
+  // multiplayer puppet: follow the host's snapshot (position, facing, animation, firing)
+  puppetStep(dt, game) {
+    const t = this.ptgt; if (t) { const k = Math.min(1, dt * 7); this.pos.x += (t.x - this.pos.x) * k; this.pos.z += (t.z - this.pos.z) * k; this.pos.y += (t.y - this.pos.y) * k;
+      let d = this.pyaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * k; }
+    const anim = this.panim || 'Idle'; if (this.cur !== anim) this.play(anim, { fade: 0.2 });
+    if (this.pfire && (this.fireCd -= dt) <= 0) { this.fireCd = 0.1 + Math.random() * 0.12; const m = this.muzzleWorld(V()); const dir = V().set(Math.sin(this.yaw), (Math.random() - 0.5) * 0.06, Math.cos(this.yaw)).normalize();
+      game.fx.muzzle(m, 0.9); if (Math.random() < 0.45) game.fx.tracer(m, m.clone().addScaledVector(dir, 35 + Math.random() * 25)); const hd = m.distanceTo(game.player.pos); if (hd < 140 && Math.random() < 0.55) { if (this.team === 'enemy') sfx.ak(hd, 0); else sfx.m4far(hd, 0); } }
+    const camD = this.pos.distanceTo(game.player.cam.position); if ((this.lodT = (this.lodT || 0) - dt) <= 0) { this.lodT = 0.5; this.applyLod(camD); }
+    this.animAcc = (this.animAcc || 0) + dt; this.animN = ((this.animN || 0) + 1) & 3; if (camD < 40 || (this.animN & 1)) { this.mixer.update(this.animAcc); this.animAcc = 0; }
+    this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
+  }
   update(dt, game) {
     this.t += dt; this.stateT += dt;
+    if (this.puppet && !this.dead) return this.puppetStep(dt, game);
     if (this.dead) {
       if (this.drop && !this.drop.rest) { const d = this.drop; d.v.y -= 9.8 * dt; d.o.position.addScaledVector(d.v, dt);
         d.o.rotation.x += d.spin.x * dt; d.o.rotation.z += d.spin.z * dt; const gh = heightAt(d.o.position.x, d.o.position.z) + 0.06; if (d.o.position.y < gh) { d.o.position.y = gh; d.rest = true; d.o.rotation.x = 0; d.o.rotation.z = Math.PI / 2; } }
@@ -182,14 +196,18 @@ export class Enemy extends Soldier {
     // line-of-sight is the costly check: refresh it every 0.12–0.2 s (staggered per soldier) instead of every frame
     if ((this.seeT = (this.seeT || 0) - dt) <= 0 || this.seeFor !== this.T) { this.seeT = 0.12 + Math.random() * 0.08; this.seeFor = this.T; this.seeCache = this.T.alive && this.canSeePlayer(game); }
     const player = this.T; const sees = player.alive && this.seeCache;
-    if (this.cfg.follow && !sees && (this.followT = (this.followT || 0) - dt) <= 0) { // keep up with the player
-      this.followT = 0.8; const f = game.player, off = this.cfg.followOff;
-      const fy = f.yaw, tx = f.pos.x + off.x * Math.cos(fy) + off.z * Math.sin(fy), tz = f.pos.z - off.x * Math.sin(fy) + off.z * Math.cos(fy);
-      const far = Math.hypot(tx - this.pos.x, tz - this.pos.z);
-      if (far > 9 && (this.state === 'idle' || this.state === 'cover' || this.state === 'advance' || (this.state === 'seekCover' && this.stateT > 4))) {
-        this.cfg.goal = new THREE.Vector3(tx, heightAt(tx, tz), tz); if (this.state !== 'advance') { this.cover && (this.cover.taken = null); this.cover = null; this.setState('advance', game); }
+    if (this.cfg.follow && (this.followT = (this.followT || 0) - dt) <= 0) { // keep up with the player (escorts break off a fight to catch up)
+      const f = this.cfg.followWho ? this.cfg.followWho() : game.player, off = this.cfg.followOff, lead = Math.hypot(f.pos.x - this.pos.x, f.pos.z - this.pos.z), catchUp = this.cfg.orbit && lead > 12;
+      this.followT = catchUp ? 0.4 : 0.8; if (this.cfg.orbit) this.cfg.runSpeed = catchUp ? 6.9 : 5.4;
+      if (!sees || catchUp) {
+        const fy = this.cfg.orbit ? (game.elapsed || 0) * 0.12 : f.yaw, tx = f.pos.x + off.x * Math.cos(fy) + off.z * Math.sin(fy), tz = f.pos.z - off.x * Math.sin(fy) + off.z * Math.cos(fy);
+        const far = Math.hypot(tx - this.pos.x, tz - this.pos.z);
+        if (far > (catchUp ? 3 : 9) && (catchUp || this.state === 'idle' || this.state === 'cover' || this.state === 'advance' || (this.state === 'seekCover' && this.stateT > 4))) {
+          this.cfg.goal = new THREE.Vector3(tx, heightAt(tx, tz), tz); if (this.state !== 'advance') { this.cover && (this.cover.taken = null); this.cover = null; this.setState('advance', game); }
+        }
       }
     }
+    if (this.squadMate && !this.dead && (game.elapsed || 0) - (this.lastHitT || 0) > 3) this.hp = Math.min(this.maxHp || 200, this.hp + dt * 14);   // special forces patch themselves up
     const goal = this.cfg.goal;
     if (sees) { this.lastSeen = player.pos.clone(); this.alert = true; }
     if (!this.alert && game.noiseAt && game.noiseAt.distanceTo(this.pos) < 45) { this.alert = true; this.lastSeen = player.pos.clone(); }

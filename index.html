@@ -143,6 +143,7 @@
   body.nvgOn #nvgOverlay { display: block; }
   body.nvgOn #game canvas { filter: grayscale(1) brightness(1.9) sepia(1) hue-rotate(58deg) saturate(3.2) contrast(1.15); }
   #nvgOverlay .grain { position: absolute; inset: 0; opacity: .12; background: repeating-linear-gradient(0deg, rgba(255,255,255,.25) 0 1px, transparent 1px 3px); }
+  body.spectator #hpWrap, body.spectator #wpnBox, body.spectator #invBar, body.spectator #cross { display: none !important; }
 </style>
 </head>
 <body>
@@ -178,13 +179,13 @@
 </div>
 
 <div id="loading" class="screen"><div class="card">
-  <h1><small>PLAY TEST · 3</small>야간 강하 작전</h1>
+  <h1><small>PLAY TEST · 4</small>서울 탈환</h1>
   <div class="sub" id="loadMsg">군인, 총, 맵을 불러오는 중…</div>
   <div class="bar"><div id="loadBar"></div></div>
 </div></div>
 
 <div id="menu" class="screen hidden"><div class="card">
-  <h1><small>PLAY TEST · 3</small>야간 강하 작전</h1>
+  <h1><small>PLAY TEST · 4</small>서울 탈환</h1>
   <div class="sub">C-17 수송기에서 야간 강하! <b>/</b> 키로 낙하산을 펴지 않으면 추락사해요. 착지하면 권총 한 자루뿐 — 집·벙커·전차 잔해에서 무기를 파밍하세요. 양쪽 공장에서 병사가 끝없이 나옵니다. 참호 → 산악 → A고지 → B고지에 있는 <b>북한군 공장 코어 3개</b>를 모두 부수면 승리 (가는 길의 초록 신호등 = 체크포인트), 국군 기지 코어가 부서지면 패배예요. 안개가 짙으니 <b>/</b> 키로 야간투시경을 쓰세요 (저격총 조준경은 더 멀리 보여요).</div>
   <div class="cols">
     <div class="box"><h3>조작법</h3><div class="keys">
@@ -217,6 +218,9 @@
       <div class="note">현재 품질: <b class="qualityTag"></b></div>
     </div>
   </div>
+  <div class="row" id="mapPick" style="gap:8px;flex-wrap:wrap;margin:8px 0 12px">작전 선택
+    <a class="btn" style="padding:8px 14px;font-size:14px;text-decoration:none" href="?map=5">① 캠프 페이지 탈출 (양구)</a>
+    <a class="btn" style="padding:8px 14px;font-size:14px;text-decoration:none" href="?map=4">② 서울 탈환</a></div>
   <button class="btn" id="btnStart">작전 시작 ▶</button>
 </div></div>
 

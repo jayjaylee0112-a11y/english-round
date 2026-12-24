@@ -1,7 +1,7 @@
 // Mission 3 "야간 강하 작전": endless war. Factories on both sides keep producing soldiers until their core is destroyed.
 import * as THREE from 'three';
 import { Mission2 } from './mission2.js';
-import { heightAt, hasLOS } from './world.js';
+import { heightAt, hasLOS, groundAt } from './world.js';
 import { ROUTE3, FACTORIES3, trenchZ3, allLootSpots, MAT, corridorX, mergeColored } from './world3.js';
 import { makeBattleAbrams, makeBattleT90 } from './vehicles.js';
 import { WEAPONS } from './player.js';
@@ -70,10 +70,10 @@ export class Mission3 extends Mission2 {
     let cfg;
     if (guard) cfg = { hold: true, crouch: false, alertAlways: false, accuracy: 0.9, name: nk ? '북한군 경비병' : undefined };
     else if (nk) { const r = this.routeFrom(f.ri, 1, this.ROUTE.length - 1, this.spread || 22); cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.8, runSpeed: 4.2 }; }
-    else { const tgt = this.targetFactory(); const end = tgt ? tgt.ri : 0; const r = f.ri > end ? this.routeFrom(f.ri - 1, -1, end, this.spread || 20) : [tgt ? tgt.core.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 16, 0, 10)) : f.door.clone()]; cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.65, damage: 7, runSpeed: 4.4, noGrenade: true, holdOnArrive: true }; }
+    else { const tgt = this.targetFactory(); const end = tgt ? tgt.ri : 0; const r = f.ri > end ? this.routeFrom(f.ri - 1, -1, end, this.spread || 20) : [tgt ? tgt.core.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 16, 0, 10)) : f.door.clone()]; cfg = { route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: this.rokAcc ?? 0.65, damage: this.rokDmg ?? 7, runSpeed: 4.4, noGrenade: true, holdOnArrive: true }; }
     const name = nk ? cfg.name || '북한군 소총수' : `국군 ${ROK_SUR[Math.floor(Math.random() * ROK_SUR.length)]} ${ROK_RANKS[Math.floor(Math.random() * 5)]}`;
     const e = this.unit(nk ? 'nk' : 'rok', x, z, nk ? 0 : Math.PI, { ...cfg, name });
-    if (!nk) e.hp = 150;
+    if (!nk) e.hp = this.rokHp ?? 150;
     if (nk) { g.enemies.push(e); } else g.allies.push(e);
     g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true);
     if (guard) f.guards.push(e);
@@ -152,7 +152,7 @@ export class Mission3 extends Mission2 {
       for (const f of this.factories) f.core.root.visible = f.core.pos.distanceTo(p.pos) < 160;
       this.cpObjs.forEach((o, i) => { o.grp.visible = i === this.cpIndex + 1 || o.grp.position.distanceTo(p.pos) < 140; }); }
     // checkpoints
-    if (p.alive) for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (Math.hypot(p.pos.x - c.x, p.pos.z - c.z) < 12) { this.unlockCp(i); break; } }
+    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < 12)) { this.unlockCp(i); break; } } }
     for (const o of this.cpObjs) o.glow.scale.setScalar(3 + Math.sin(this.t * 4) * 0.4);
     // NK soldiers that reach the ROK factory sabotage its core
     for (const f of this.factories) { if (f.team !== 'ally' || f.core.dead) continue; const c = f.core;
@@ -161,21 +161,21 @@ export class Mission3 extends Mission2 {
     const txt = `남은 코어 ${left}/${nkTotal} · 아군 ${nRok} · 적 ${nNk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; }
   }
   updateSleep(e, force) {
-    const p = this.g.player.pos; const d = Math.hypot(e.pos.x - p.x, e.pos.z - p.z);
+    const F = this.g.mp && this.g.mp.isHost ? this.g.mp.focusPts() : [this.g.player.pos]; let d = 1e9; for (const p of F) d = Math.min(d, Math.hypot(e.pos.x - p.x, e.pos.z - p.z));
     if (!e.sleep && d > SLEEP_FAR) { e.sleep = true; e.root.visible = false; }
-    else if ((e.sleep || force) && d < WAKE_NEAR) { e.sleep = false; e.root.visible = true; e.pos.y = heightAt(e.pos.x, e.pos.z); if (e.cfg.goal && !e.cfg.hold && !e.dead) e.setState('advance', this.g); }
+    else if ((e.sleep || force) && d < WAKE_NEAR) { e.sleep = false; e.root.visible = true; e.pos.y = groundAt(e.pos.x, e.pos.z, e.pos.y); if (e.cfg.goal && !e.cfg.hold && !e.dead) e.setState('advance', this.g); }
     else if (force && d >= WAKE_NEAR) { e.sleep = true; e.root.visible = false; }
   }
   sleepStep(e, dt) { // cheap march along the route while out of sight
     if (e.dead) return; const goal = e.cfg.goal; if (!goal || e.cfg.hold) return;
     const dx = goal.x - e.pos.x, dz = goal.z - e.pos.z, d = Math.hypot(dx, dz); const s = (e.cfg.runSpeed || 4) * 0.85 * dt;
     if (d < 2) { if (!e.nextRoute()) { e.cfg.goal = null; if (e.cfg.holdOnArrive) e.cfg.hold = true; } return; }
-    e.pos.x += dx / d * s; e.pos.z += dz / d * s; e.pos.y = heightAt(e.pos.x, e.pos.z); e.yaw = Math.atan2(dx, dz); e.root.position.copy(e.pos);
+    e.pos.x += dx / d * s; e.pos.z += dz / d * s; e.pos.y = groundAt(e.pos.x, e.pos.z, e.pos.y); e.yaw = Math.atan2(dx, dz); e.root.position.copy(e.pos);
   }
   abstractCombat() { // sleeping soldiers that meet fight it out with dice
     const g = this.g; const nk = g.enemies.filter(e => !e.dead), rok = g.allies.filter(a => !a.dead);
     for (const e of nk) { if (!e.sleep) continue; for (const a of rok) { if (!a.sleep && !e.sleep) continue; if (Math.abs(a.pos.x - e.pos.x) > 30 || Math.abs(a.pos.z - e.pos.z) > 30) continue;
-      if (Math.random() < 0.16) { (Math.random() < 0.55 ? a : e).damage(999, a.pos, g); } break; } }
+      if (Math.random() < 0.16) { (Math.random() < (this.rokLose ?? 0.55) ? a : e).damage(999, a.pos, g); } break; } }
   }
   onCoreDestroyed(core, byPlayer) {
     const g = this.g; const f = this.factories.find(f => f.core === core);
@@ -186,7 +186,7 @@ export class Mission3 extends Mission2 {
       // ROK troops that were heading here retarget the next factory
       const tgt = this.targetFactory();
       if (tgt) { for (const a of g.allies) if (!a.dead && a.cfg.route) { const r = this.routeFrom(Math.max(tgt.ri, Math.min(this.ROUTE.length - 1, this.nearestRi(a.pos))), -1, tgt.ri, this.spread || 20); a.cfg.route = r; a.cfg.ri = 0; a.cfg.goal = r[0]; a.cfg.hold = false; } }
-      else if (left === 0) { this.done = true; setTimeout(() => g.end(true), 2500); }
+      else if (left === 0) { this.done = true; this.won = true; setTimeout(() => g.end(true), 2500); }
     } else if (f && f.small) { g.hud.banner(`${f.name} 파괴됨!`, '이곳에서는 더 이상 국군이 나오지 않는다'); }
     else { g.hud.banner('국군 기지 코어 파괴됨', '기지가 함락되었다…'); this.done = true; setTimeout(() => g.end(false), 2500); }
   }

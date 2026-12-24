@@ -142,7 +142,7 @@ export class Mission {
           const slot = p.addItem({ type: 'rpg', mag: 1, reserve: 3 }, true);
           if (slot < 0) { g.hud.toast('인벤토리가 가득 찼어요 — X 키로 무기를 버리세요'); k.cd = 2; continue; }
           k.taken = true; g.scene.remove(k.group); g.hud.banner('RPG-7 획득', `${slot + 1}번 칸에 저장 — 숫자 키로 무기 전환`);
-        } else { k.cd = 25; this.refill(90, 2); p.grenades = Math.min(4, p.grenades + 2); g.hud.toast('탄약 보급'); }
+        } else { k.cd = 25; this.refill(90, 2); p.grenades = Math.min(4, p.grenades + 2); p.shields = 3; g.hud.toast('탄약 보급 · 방패 3개 충전 (V)'); }
         sfx.pickup();
       }
     }
@@ -212,7 +212,7 @@ export class Mission {
       if (hitT <= len || r.t > 4) {
         const at = r.pos.clone().addScaledVector(dir, Math.min(hitT, len)); g.scene.remove(r.mesh); g.rockets.splice(i, 1);
         g.fx.explosion(at); sfx.boom(at.distanceTo(g.player.pos)); g.shake = Math.max(g.shake, Math.max(0, 1 - at.distanceTo(g.player.pos) / 25));
-        if (hitVeh && !hitVeh.dead) { hitVeh.damage(34, g, true); g.hud.hitmarker(hitVeh.dead, false); }
+        if (hitVeh && !hitVeh.dead) { const tank = hitVeh.kind === 'tank' || hitVeh.kind === 'abrams'; hitVeh.damage(tank ? Math.ceil(hitVeh.maxHp / 3 / (hitVeh.armor || 1)) + 1 : 34, g, true); g.hud.hitmarker(hitVeh.dead, false); }
         this.splash(at, 4.2, 140, hitVeh ? 0 : 8, 'player');
         continue;
       }

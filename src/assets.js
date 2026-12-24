@@ -14,9 +14,11 @@ export const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, g
 // grip = pistol grip in file units, h = barrel height above grip (cm), muzzle = cm in front of grip, sight = [height, forward] (cm) for aiming
 export const GUNS = {
   m4: { file: 'm4.glb', scale: 100, grip: [-0.165, -0.03, 0], flip: false, h: 8.2, muzzle: 53, sight: [15.5, 9.5], name: 'M4A1' },
-  ak: { file: 'ak.glb', scale: 1, grip: [19.2, 4.4, 0], flip: true, h: 6.6, muzzle: 64, sight: [10.2, 30], name: 'AK-47' },
+  ak: { file: 'ak.glb', scale: 1, grip: [19.2, 4.4, 0], flip: true, h: 6.6, muzzle: 64, sight: [10.2, 30], name: 'AK-Ø' },
   ar15: { file: 'ar15.glb', scale: 100, grip: [-0.212, -0.046, 0], flip: false, h: 8.3, muzzle: 67, sight: [16.6, 44], name: 'AR-15', color: 0x26282b },
   m249: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'M249', color: 0x303234 },
+  ci789: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'Ci-789', color: 0x2b2522 },
+  k13: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'K-13', color: 0x46513a },
   amr: { file: 'amr.glb', scale: 100, grip: [-0.39, -0.058, 0], flip: false, h: 7.2, muzzle: 111, sight: [16, 22], name: '대물 저격총', color: 0x5d5c4a },
   magnum: { file: 'magnum.glb', scale: 100, grip: [-0.104, -0.023, 0], flip: false, h: 6.9, muzzle: 25, sight: [10.8, 23], name: '.357 매그넘', color: 0x4c5058 },
 };
@@ -83,7 +85,7 @@ export async function loadAssets(onProgress, opts = {}) {
       for (let i = 0; i < v.length; i += 3) { v[i] = x0; v[i + 2] = z0; }
     }
   }
-  done.clips = clips; done.gunScenes = { m4_lo: m4lo.scene, ak_lo: aklo.scene, ar15_lo: ar15lo.scene, m4: m4.scene, ak: ak.scene, ar15: ar15.scene, m249: m249.scene, amr: amr.scene, magnum: magnum.scene }; done.rpgScene = rpg.scene; done.grenadeScene = grenade.scene; done.slingshot = slingshot.scene; done.emblemImg = emblemImg;
+  done.clips = clips; done.gunScenes = { m4_lo: m4lo.scene, ak_lo: aklo.scene, ar15_lo: ar15lo.scene, m4: m4.scene, ak: ak.scene, ar15: ar15.scene, m249: m249.scene, ci789: m249.scene, k13: m249.scene, amr: amr.scene, magnum: magnum.scene }; done.rpgScene = rpg.scene; done.grenadeScene = grenade.scene; done.slingshot = slingshot.scene; done.emblemImg = emblemImg;
   done.meshes = { hi: hi.scene, lo: lo.scene, vlo: vlo.scene }; if (done.xloScene) done.meshes.xlo = done.xloScene; done.abrams = abrams.scene; done.v07 = v07.scene; done.t90 = t90.scene;
   return done;
 }

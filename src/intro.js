@@ -132,7 +132,7 @@ export class Intro {
     cam.position.set(this.pp.x, fy + 1.62 + Math.sin(this.t * 1.7) * 0.02, this.pp.z); cam.rotation.set(this.pitch, this.yaw, Math.sin(this.t * 0.8) * 0.01, 'YXZ'); cam.updateMatrixWorld();
   }
   jump() {
-    const g = this.game, p = g.player; this.stage = 'fall'; this.t = 0; this.hint('<kbd>/</kbd> 낙하산 펼치기 · <kbd>WASD</kbd> 방향 조종');
+    const g = this.game, p = g.player; this.stage = 'fall'; this.t = 0; this.hint('고도 <b>250 m</b> 쯤에서 <kbd>/</kbd> 낙하산 펼치기 · <kbd>WASD</kbd> 방향 조종'); g.hud.banner('Cole 대위: "고도 250에서 낙하산 펴라!"', 'Open your chute at 250 meters!');
     this.showPick(false);
     const start = this.dropPos = new THREE.Vector3(this.dropXZ[0], 0, this.dropXZ[1]); const ground = heightAt(start.x, start.z);
     p.pos.set(start.x, ground + 700, start.z); p.y = p.pos.y; this.fv = new THREE.Vector3(0, -2, -24); // still carrying the aircraft's speed (it flies north, -z)
@@ -159,7 +159,7 @@ export class Intro {
       const hs = Math.hypot(this.fv.x, this.fv.z); const drag = hs > 16 ? 0.9 : 0.25; this.fv.x -= this.fv.x * drag * dt; this.fv.z -= this.fv.z * drag * dt;
       if (inp.chute) this.openChute();
       setWind(0.65, 0.85); g.shake = Math.max(g.shake, 0.05);
-      if (alt < 260 && Math.sin(this.t * 10) > 0) this.hint('<b style="color:#ff6a5a">지금 <kbd>/</kbd> 를 눌러 낙하산을 펴라!</b>'); else if (alt < 260) this.hint('');
+      if (alt < 255 && Math.sin(this.t * 10) > 0) this.hint('<b style="color:#ff6a5a">고도 250 m — 지금 <kbd>/</kbd> 를 눌러 낙하산을 펴라!</b>'); else if (alt < 255) this.hint(''); else if (alt < 600) this.hint('<b style="color:#ffd36a">곧 250 m — 낙하산 준비</b> (<kbd>/</kbd>)');
     } else {
       this.chuteK = Math.min(1, this.chuteK + dt * 0.65); const ck = this.chuteK * this.chuteK * (3 - 2 * this.chuteK); this.chute.scale.set(0.15 + 0.85 * ck, 0.3 + 0.7 * ck, 0.15 + 0.85 * ck);
       const fwd = inp.mz > 0 ? 8 : inp.mz < 0 ? 0.5 : 3.5; const want = f.clone().multiplyScalar(fwd).addScaledVector(r, inp.mx * 3);
@@ -186,6 +186,7 @@ export class Intro {
     const g = this.game; if (this.chuteOpen) return; this.chuteOpen = true; this.stage = 'chute'; this.chuteK = 0; this.chute.visible = true; this.chute.scale.setScalar(0.15);
     g.shake = 0.9; sfx.reload(); g.hud.toast('낙하산 전개!'); this.hint('<kbd>W</kbd>/<kbd>S</kbd> 속도 · 마우스로 방향 · <kbd>A</kbd>/<kbd>D</kbd> 옆으로');
   }
+  skip() { this.active = false; this.stage = 'done'; this.c17.visible = false; this.chute.visible = false; this.clouds.visible = false; this.pallet.visible = false; this.palletChute.visible = false; this.setOverlay(0); this.alt(''); this.hint(''); this.showPick(false); setWind(0); }
   land(vy) {
     const g = this.game, p = g.player; const ground = heightAt(p.pos.x, p.pos.z); p.pos.y = p.y = ground; p.vy = 0; p.vel.set(this.fv.x * 0.3, 0, this.fv.z * 0.3);
     this.active = false; this.stage = 'done'; this.chute.visible = false; this.clouds.visible = false; this.setOverlay(0); this.alt(''); this.hint(''); setWind(0);

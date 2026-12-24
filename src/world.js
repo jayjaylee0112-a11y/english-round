@@ -5,9 +5,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { height2, colorAt2, gridLines, layout2, BOUNDS2 } from './world2.js';
 import { height3, BOUNDS3 } from './world3.js';
 import { height4, BOUNDS4 } from './world4.js';
+import { height5, BOUNDS5 } from './world5.js';
 
 export const MAPSTATE = { id: 1 };
-export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); }
+export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); if (id === 5) Object.assign(BOUNDS, BOUNDS5); }
 
 export const BOUNDS = { minX: -40, maxX: 40, minZ: -110, maxZ: 46 };
 // hills: 89고지 (west), 112고지 (east), 147고지 (objective), plus the berm the enemy tank hides behind
@@ -22,8 +23,10 @@ const sstep = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 export const roadX = z => 3 + Math.sin(z * 0.05) * 2;
 // underground spaces (subway station): floors used only by whoever is below the surface there (or always, for the stairwell)
 export const UNDER = { zones: [] };
-export function groundAt(x, z, y) { const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || y < h - 1.2)) return u.floor(x, z); return h; }
-export function heightAt(x, z) { return MAPSTATE.id === 4 ? height4(x, z) : MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
+export function groundAt(x, z, y) { const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || (u.near ? y < u.floor(x, z) + 4.2 : y < h - 1.2))) return u.floor(x, z); return h; }
+// inside a walkable underground space (so rays and bullets aren't stopped by the terrain above it)
+export function openUnder(x, y, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) { const f = u.floor(x, z); if (y > f - 0.4 && y < (u.ceil ? u.ceil(x, z) : f + 4.5)) return true; } return false; }
+export function heightAt(x, z) { return MAPSTATE.id === 5 ? height5(x, z) : MAPSTATE.id === 4 ? height4(x, z) : MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
 function height1(x, z) {
   let h = 0;
   for (const H of HILLS) { const hr = Math.hypot((x - H.x) / H.sx, z - H.z); if (hr < H.flat + H.slope) h += H.top * sstep(1 - (hr - H.flat) / H.slope); }
@@ -360,6 +363,12 @@ function polyHit(o, d, t0, t1, b) { // first t in [t0,t1] where the segment is i
   }
   return best;
 }
+// rotated rectangle footprint (centre, half width, half length, yaw) as a polygon for colliders
+export function rectPoly(cx, cz, hw, hl, yaw, out = new Float32Array(8)) {
+  const c = Math.cos(yaw), s = Math.sin(yaw); let k = 0;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { out[k++] = cx + sx * hw * c + sz * hl * s; out[k++] = cz - sx * hw * s + sz * hl * c; }
+  return out;
+}
 export function segmentHitsBox(o, d, len, b) {
   if (b.max.x < b.min.x) return -1; // empty box (inactive vehicle)
   let tmin = 0, tmax = len;
@@ -369,6 +378,10 @@ export function segmentHitsBox(o, d, len, b) {
     if (t1 > t2) [t1, t2] = [t2, t1];
     tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return -1;
   }
+  if (b.poly) { // true footprint (rotated wrecks, tanks, building outlines) inside the bounding box
+    for (let t = tmin; t <= tmax + 1e-6; t += 0.2) if (pointInPoly(b.poly, o.x + d.x * t, o.z + d.z * t)) return t;
+    return -1;
+  }
   return b.poly ? polyHit(o, d, tmin, tmax, b) : tmin;
 }
 // first t where the ray dips below the terrain (or -1)
@@ -376,7 +389,7 @@ export function terrainHit(o, d, len) {
   const step = 0.9; let prev = 0;
   for (let t = step; t <= len + step; t += step) {
     const tt = Math.min(t, len); const x = o.x + d.x * tt, y = o.y + d.y * tt, z = o.z + d.z * tt;
-    if (y < heightAt(x, z) - 0.05) { // refine
+    if (y < heightAt(x, z) - 0.05 && !(UNDER.zones.length && openUnder(x, y, z))) { // refine
       let a = prev, b = tt; for (let k = 0; k < 6; k++) { const m = (a + b) / 2; if (o.y + d.y * m < heightAt(o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; }
       return b;
     }

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonRamp } from './assets.js';
 import { mergeColored, propMat } from './world3.js';
+import { rectPoly } from './world.js';
 import { FACT4, CPS4 } from './route4.js';
 import { RUIN, TSoup, ruinWalls, ruinKit, kitFits, wallHeight, TINTS } from './ruins.js';
 
@@ -185,6 +186,14 @@ function rubble(S, x, z, r, R) { // low broken-concrete mound
     S.quad(ring[k], ring[k2], mid[k2], mid[k], col, new THREE.Vector3(ring[k].x - x, 0.5, ring[k].z - z)); S.tri(mid[k], mid[k2], top, cRub[(k + 1) % 4], new THREE.Vector3(0, 1, 0)); }
 }
 
+export function chunkBoxes(i, j, skip) { // building colliders only (no meshes)
+  const out = [];
+  for (const b of SEOUL.bByChunk.get(i + ',' + j) || []) { if (skip && skip(b)) continue; let base = 1e9; for (let k = 0; k < b.P.length; k += 2) base = Math.min(base, height4(b.P[k], b.P[k + 1]));
+    let top = base + b.h; if (RUIN.ready) { const pl = plan(b); top = pl.o ? base + ruinKit(null, pl.o, base, b.h, pl.R, pl.tintHex, null, true).maxTop : base + wallHeight(b.h); }
+    const bx = new THREE.Box3(); bx.min.set(1e9, base - 1.5, 1e9); bx.max.set(-1e9, top, -1e9); for (let k = 0; k < b.P.length; k += 2) { bx.min.x = Math.min(bx.min.x, b.P[k]); bx.max.x = Math.max(bx.max.x, b.P[k]); bx.min.z = Math.min(bx.min.z, b.P[k + 1]); bx.max.z = Math.max(bx.max.z, b.P[k + 1]); }
+    bx.poly = b.P; out.push(bx); }
+  return out;
+}
 export function buildChunk4(i, j, skip) {
   const key = i + ',' + j; const S = new Soup(), T = new TSoup(); const boxes = []; const props = [];
   const R = rng(i * 7919 + j * 104729 + 3);
@@ -223,10 +232,10 @@ export function buildChunk4(i, j, skip) {
       if (w >= 10 && R() < 0.05 && R() < 0.4) { const t = R(); const cx = x0 + (x1 - x0) * t + (R() - 0.5) * hw * 0.8, cz = z0 + (z1 - z0) * t + (R() - 0.5) * hw * 0.8, cy = height4(cx, cz), ry = Math.atan2(bx2 - ax, bz - az) + (R() - 0.5) * 0.5; const q = new THREE.Quaternion().setFromAxisAngle(up, ry);
         const bus = R() < 0.45; if (bus) { const cb = cBus[Math.floor(R() * 3)]; const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.7, cz), q, new THREE.Vector3(1, 1, 1)); props.push({ geo: busG, color: R() < 0.4 ? new THREE.Color(0x2a2622) : cb, m }, { geo: busWinG, color: cWin2, m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 2.4, cz), q, new THREE.Vector3(1, 1, 1)) }); }
         else { const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 0.75, cz), q, new THREE.Vector3(1, 1, 1)); props.push({ geo: taxiG, color: cTaxi, m }, { geo: taxiTopG, color: cWin2, m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.45, cz - 0), q, new THREE.Vector3(1, 1, 1)) }, { geo: taxiSignG, color: new THREE.Color(0xf4e04a), m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.85, cz), q, new THREE.Vector3(1, 1, 1)) }); }
-        const L2 = bus ? 5.5 : 2.3, W2 = bus ? 1.25 : 0.9; const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = W2 * c + L2 * sn, hz = W2 * sn + L2 * c; boxes.push(new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + (bus ? 3.2 : 1.6), cz + hz))); }
+        const L2 = bus ? 5.5 : 2.3, W2 = bus ? 1.25 : 0.9; const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = W2 * c + L2 * sn, hz = W2 * sn + L2 * c; { const bx = new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + (bus ? 3.2 : 1.6), cz + hz)); bx.poly = rectPoly(cx, cz, W2, L2, ry); boxes.push(bx); } }
       else if (w >= 10 && R() < 0.05) { const t = R(); const cx = x0 + (x1 - x0) * t + (R() - 0.5) * hw, cz = z0 + (z1 - z0) * t + (R() - 0.5) * hw, cy = height4(cx, cz), ry = Math.atan2(bx2 - ax, bz - az) + (R() - 0.5) * 0.8;
         props.push({ geo: wreckG, color: new THREE.Color(R() < 0.5 ? 0x26241f : 0x3a332b), m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 0.7, cz), new THREE.Quaternion().setFromAxisAngle(up, ry), new THREE.Vector3(1, 1, 1)) });
-        const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = 0.95 * c + 2.2 * sn, hz = 0.95 * sn + 2.2 * c; boxes.push(new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + 1.4, cz + hz))); } }
+        const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = 0.95 * c + 2.2 * sn, hz = 0.95 * sn + 2.2 * c; { const bx = new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + 1.4, cz + hz)); bx.poly = rectPoly(cx, cz, 0.95, 2.2, ry); boxes.push(bx); } } }
   }
   // crosswalks and traffic lights at the big intersections
   for (const nd of SEOUL.xByChunk.get(key) || []) {
@@ -278,6 +287,13 @@ export class ChunkManager4 {
     else if (!w.props && c.props) { this.dropCol(c); this.scene.remove(c.props.group); c.props.group.traverse(o => o.geometry && o.geometry.dispose()); c.props = null; }
     if (c.props) { if (w.col && !c.col) { this.colliders.push(...c.props.boxes); c.col = true; this.dirty = true; } else if (!w.col && c.col) this.dropCol(c); }
   }
+  // multiplayer host: building colliders around every player too (AI there needs walls for cover and line of sight)
+  extraCenters(pts) {
+    this.extra = this.extra || new Map(); const want = new Set();
+    for (const p of pts) { const [ci, cj] = chunkOf(p.x, p.z); for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) { const k = this.key(i, j); const c = this.chunks.get(k); if (!(c && c.col)) want.add(k); } }
+    for (const [k, boxes] of this.extra) if (!want.has(k)) { const s = new Set(boxes); for (let i = this.colliders.length - 1; i >= 0; i--) if (s.has(this.colliders[i])) this.colliders.splice(i, 1); this.extra.delete(k); this.dirty = true; }
+    for (const k of want) if (!this.extra.has(k)) { const [i, j] = k.split(',').map(Number); const boxes = chunkBoxes(i, j, this.skip); this.extra.set(k, boxes); this.colliders.push(...boxes); this.dirty = true; }
+  }
   dropCol(c) { if (!c.col || !c.props) { c.col = false; return; } const s = new Set(c.props.boxes); for (let i = this.colliders.length - 1; i >= 0; i--) if (s.has(this.colliders[i])) this.colliders.splice(i, 1); c.col = false; this.dirty = true; }
   unload(k) { const c = this.chunks.get(k); if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); } if (c.props) { this.dropCol(c); this.scene.remove(c.props.group); c.props.group.traverse(o => o.geometry && o.geometry.dispose()); } this.chunks.delete(k); }
 }
@@ -318,8 +334,11 @@ function boxOf(P, y0, y1) { const b = new THREE.Box3(); b.min.set(1e9, y0, 1e9);
 const M = (hex, o = {}) => new THREE.MeshToonMaterial({ color: hex, gradientMap: toonRamp, ...o });
 export function buildLandmarks(scene, colliders) {
   runway(scene); const out0 = {};
-  { const b = BOUNDS4, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2; const g = new THREE.PlaneGeometry(9000, 9000, 1, 1); g.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ color: 0x66666a, gradientMap: toonRamp })); m.position.set(cx, 5.2, cz); m.userData.outlineParameters = { visible: false }; scene.add(m);
+  { const b = BOUNDS4, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2; // ground beyond the edges only: a ring with the play area cut out (a full plane drowned low streets)
+    const sh = new THREE.Shape([new THREE.Vector2(cx - 4500, cz - 4500), new THREE.Vector2(cx + 4500, cz - 4500), new THREE.Vector2(cx + 4500, cz + 4500), new THREE.Vector2(cx - 4500, cz + 4500)]);
+    const E = 20; sh.holes.push(new THREE.Path([new THREE.Vector2(b.minX - E, b.minZ - E), new THREE.Vector2(b.minX - E, b.maxZ + E), new THREE.Vector2(b.maxX + E, b.maxZ + E), new THREE.Vector2(b.maxX + E, b.minZ - E)]));
+    const g = new THREE.ShapeGeometry(sh); g.rotateX(Math.PI / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ color: 0x66666a, gradientMap: toonRamp, side: THREE.DoubleSide })); m.position.set(0, 5.2, 0); m.userData.outlineParameters = { visible: false }; scene.add(m);
     // the rest of Seoul beyond the play area: plain blocks, only shown from the air
     const S = new Soup(); const R = rng(777); const pal = [0x8f8a82, 0x9b968c, 0x7f7b74, 0xa8a297, 0x6f6c68].map(c => c);
     for (let n = 0; n < 1400; n++) { const ang = R() * Math.PI * 2, dist = 120 + Math.pow(R(), 0.7) * 1700; let x = cx + Math.cos(ang) * (b.maxX - b.minX) / 2 * 1.05, z = cz + Math.sin(ang) * (b.maxZ - b.minZ) / 2 * 1.05; x += Math.cos(ang) * dist; z += Math.sin(ang) * dist;

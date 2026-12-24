@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Soldier } from './enemy.js';
 import { toonRamp, gunModel, toon } from './assets.js';
 import { paintedRpg } from './paint.js';
-import { collideCircle, rayWorld, heightAt, groundAt } from './world.js';
+import { collideCircle, rayWorld, heightAt, groundAt, rectPoly } from './world.js';
 import { sfx } from './audio.js';
 
 const V = () => new THREE.Vector3();
@@ -44,14 +44,18 @@ function setWorldQuat(bone, q) { const pq = bone.parent.getWorldQuaternion(_q())
 
 export const WEAPONS = {
   m4: { name: 'M4A1', short: 'M4', mag: 30, rof: 0.08, dmg: 34, hip: 1.6, adsS: 0.35, recoil: 0.009, reload: 2.4, maxRes: 240 },
-  ak: { name: 'AK-47', short: 'AK', mag: 30, rof: 0.1, dmg: 40, hip: 2.1, adsS: 0.55, recoil: 0.013, reload: 2.6, maxRes: 210 },
-  ar15: { name: 'AR-15', short: 'AR', mag: 30, rof: 0.09, dmg: 36, hip: 1.5, adsS: 0.3, recoil: 0.008, reload: 2.3, maxRes: 240 },
-  m249: { name: 'M249', short: 'M249', mag: 100, rof: 0.07, dmg: 30, hip: 2.6, adsS: 0.8, recoil: 0.008, reload: 4.5, maxRes: 300, veh: 1 },
+  // AK-Ø: NK's secret rifle — looks like an AK-47 but lighter, faster to reload and fire; B toggles a scope for sniping
+  ak: { name: 'AK-Ø', short: 'AK-Ø', mag: 35, rof: 0.075, dmg: 42, hip: 1.7, adsS: 0.4, recoil: 0.011, reload: 1.9, maxRes: 245, scopeable: true },
+  akS: { name: 'AK-Ø (조준경)', short: 'AK-Ø', mag: 35, rof: 0.16, dmg: 62, head: 120, hip: 2.4, adsS: 0.04, recoil: 0.02, reload: 1.9, maxRes: 245, scope: true, scopeable: true },
+  ar15: { name: 'AR-15', short: 'AR', mag: 30, rof: 0.085, dmg: 39, hip: 1.4, adsS: 0.28, recoil: 0.0075, reload: 2.2, maxRes: 240 },   // rare, a little stronger than the M4
+  m249: { name: 'M249', short: 'M249', mag: 100, rof: 0.07, dmg: 40, hip: 2.6, adsS: 0.8, recoil: 0.008, reload: 4.5, maxRes: 300, veh: 1 },
+  ci789: { name: 'Ci-789', short: 'Ci-789', mag: 150, rof: 0.065, dmg: 40, hip: 2.2, adsS: 0.7, recoil: 0.007, reload: 4.0, maxRes: 450, veh: 1 },   // NK MG: more rounds, lighter, tough
+  k13: { name: 'K-13 기관총', short: 'K-13', mag: 100, rof: 0.085, dmg: 52, hip: 2.9, adsS: 0.85, recoil: 0.011, reload: 5.0, maxRes: 300, veh: 1.3 },   // ROK MG: clunkier, hits harder
   amr: { name: '대물 저격총', short: '저격', mag: 5, rof: 1.1, dmg: 150, head: 200, hip: 5, adsS: 0.03, recoil: 0.045, reload: 3.6, maxRes: 30, semi: true, scope: true, veh: 10 },
   magnum: { name: '.357 매그넘', short: '357', mag: 6, rof: 0.32, dmg: 60, hip: 1.2, adsS: 0.3, recoil: 0.03, reload: 2.8, maxRes: 48, semi: true },
   rpg: { name: 'RPG-7', short: 'RPG', mag: 1, maxRes: 6 },
 };
-const GUN_KINDS = ['m4', 'ak', 'ar15', 'm249', 'amr', 'magnum'];
+const GUN_KINDS = ['m4', 'ak', 'ar15', 'm249', 'ci789', 'k13', 'amr', 'magnum'];
 
 export class Player {
   constructor(game, template, clips, camera) {
@@ -100,11 +104,28 @@ export class Player {
     const bn = n => this.vm.model.getObjectByName('mixamorig' + n);
     this.armR = [bn('RightArm'), bn('RightForeArm'), bn('RightHand')]; this.armL = [bn('LeftArm'), bn('LeftForeArm'), bn('LeftHand')];
   }
+  // V: plant a ballistic shield in front of you; crouch (C) behind it and bullets can't reach you. 3 per resupply.
+  deployShield() {
+    const g = this.game; if (this.inVehicle || !this.alive) return;
+    if ((this.shields ?? 3) <= 0) { g.hud.toast('방패가 없어요 — 탄약 보급을 받으면 3개 충전'); return; }
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), x = this.pos.x + fx * 1.3, z = this.pos.z + fz * 1.3, y = groundAt(x, z, this.y + 0.5);
+    if (!g.shieldMesh) { const s = new THREE.Group(), dark = toon(0x2c3036), rim = toon(0x5d636b), win = toon(0x7fa7bd);
+      const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); s.add(o); };
+      add(1.36, 1.16, 0.1, 0, 0.62, 0, dark); add(1.4, 0.08, 0.12, 0, 1.22, 0, rim); add(1.4, 0.08, 0.12, 0, 0.04, 0, rim); add(0.5, 0.14, 0.11, 0, 1.0, -0.005, win);
+      for (const sx of [-0.55, 0.55]) add(0.06, 0.5, 0.06, sx, 0.25, 0.28, rim);
+      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.16), new THREE.MeshBasicMaterial({ color: 0xffd36a })); tag.position.set(0, 0.62, -0.056); tag.rotation.y = Math.PI; s.add(tag);
+      g.shieldMesh = s; g.shields = []; }
+    const m = g.shieldMesh.clone(); m.position.set(x, y, z); m.rotation.y = this.yaw; g.scene.add(m);
+    const box = new THREE.Box3(new THREE.Vector3(x - 0.75, y, z - 0.75), new THREE.Vector3(x + 0.75, y + 1.2, z + 0.75)); box.poly = rectPoly(x, z, 0.7, 0.08, this.yaw);   // wide across the view, thin along it
+    g.colliders.push(box); g.shields.push({ m, box });
+    if (g.shields.length > 6) { const o = g.shields.shift(); g.scene.remove(o.m); const i = g.colliders.indexOf(o.box); if (i >= 0) g.colliders.splice(i, 1); }
+    this.shields = (this.shields ?? 3) - 1; sfx.pickup(); g.hud.toast(`방패 설치! C로 앉으면 총알을 막아요 (남은 방패 ${this.shields})`);
+  }
   get hasRPG() { return this.inv.some(w => w && w.type === 'rpg'); }
-  resetInventory() { this.inv = new Array(8).fill(null); this.inv[0] = this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
+  resetInventory() { this.shields = 3; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
   saveCur() { const w = this.inv[this.cur]; if (!w) return; if (w.type === 'rpg') { w.mag = this.rpgLoaded; w.reserve = this.rpgAmmo; } else { w.mag = this.mag; w.reserve = this.reserve; } }
   loadCur() {
-    const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = WEAPONS[this.weapon] || WEAPONS.m4;
+    const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = (this.weapon === 'ak' && this.akScope ? WEAPONS.akS : WEAPONS[this.weapon]) || WEAPONS.m4;
     if (!w) return;
     if (w.type === 'rpg') { this.rpgLoaded = w.mag; this.rpgAmmo = w.reserve; }
     else {
@@ -196,8 +217,8 @@ export class Player {
     const floor0 = groundAt(this.pos.x, this.pos.z, this.y); const ground = this.y <= floor0 + 0.06;
     const acc = ground ? 12 : 3; this.vel.x += (wish.x * sp - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wish.z * sp - this.vel.z) * Math.min(1, dt * acc);
     const ox = this.pos.x, oz = this.pos.z;
-    this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
-    collideCircle(game.colliders, this.pos, 0.38, this.y + 0.1, this.y + 1.7 - this.crouchK * 0.6);
+    { const n = Math.max(1, Math.ceil(Math.hypot(this.vel.x, this.vel.z) * dt / 0.15)); for (let k = 0; k < n; k++) {   // small steps: never skip through a thin wall
+      this.pos.x += this.vel.x * dt / n; this.pos.z += this.vel.z * dt / n; collideCircle(game.colliders, this.pos, 0.38, this.y + 0.1, this.y + 1.7 - this.crouchK * 0.6); } }
     let floor = groundAt(this.pos.x, this.pos.z, this.y);
     { const md = Math.hypot(this.pos.x - ox, this.pos.z - oz); if (ground && md > 1e-4) { const grade = (floor - floor0) / md; // steep uphill is slow going
       if (grade > 0.6) { const k = Math.max(0.22, 1.5 - grade * 0.85); this.pos.x = ox + (this.pos.x - ox) * k; this.pos.z = oz + (this.pos.z - oz) * k; floor = groundAt(this.pos.x, this.pos.z, this.y); } } }
@@ -215,10 +236,12 @@ export class Player {
     if (inp.swap) this.equip(this.lastCur);
     if (inp.cycle) { for (let k = 1; k < 8; k++) { const j = (this.cur + inp.cycle * k + 8) % 8; if (this.inv[j]) { this.equip(j); break; } } }
     if (inp.drop) this.dropCurrent();
+    if (inp.shield) this.deployShield();
+    if (inp.scopeT && this.weapon === 'ak') { this.akScope = !this.akScope; this.wdef = this.akScope ? WEAPONS.akS : WEAPONS.ak; this.game.hud.banner(this.akScope ? 'AK-Ø 저격 모드' : 'AK-Ø 돌격 모드', this.akScope ? '조준경 장착 · 한 발 한 발 강하게 (B: 돌격 모드)' : '빠른 연사 (B: 저격 모드)'); }
     this.nearDrop = this.game.mission.nearestDrop(this.pos);
     this.nearTank = null; this.nearJet = null;
-    if (!this.nearDrop && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;
-    if (!this.nearDrop) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2) { this.nearTank = v; break; }
+    if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
+    if (!this.nearDrop && !game.mp) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2) { this.nearTank = v; break; }
     if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
     else if (inp.interact && this.nearJet) { this.enterJet(this.nearJet); return; }
     else if (inp.interact && this.nearTank) { this.enterVehicle(this.nearTank); return; }
@@ -372,9 +395,9 @@ export class Player {
     game.fx.muzzle(m, 6); game.fx.tracer(m, at); sfx.cannon(4); game.shake = Math.max(game.shake, 0.45); this.pitch += 0.015;
     game.fx.explosion(at); sfx.boom(at.distanceTo(this.pos));
     let veh = null; for (const o of game.vehicles) if (o !== v && o.team === 'enemy' && o.active && !o.dead && o.box.distanceToPoint(at) < 0.6) { veh = o; break; }
-    if (veh) { this.hits++; veh.damage(40, game, true); game.hud.hitmarker(veh.dead, false); }
+    if (veh) { this.hits++; veh.damage(game.map === 4 ? 170 : 40, game, true); game.hud.hitmarker(veh.dead, false); }
     if (hitE) { this.hits++; const k = hitE.damage(300, v.pos, game); if (k) { this.kills++; game.onKill(hitE, false, 'tank'); } game.hud.hitmarker(k, false); }
-    game.splash(at, 4.6, 150, 0, 'playerTank');
+    game.splash(at, game.map === 4 ? 6.5 : 4.6, game.map === 4 ? 240 : 150, 0, 'playerTank');
     game.noiseAt = this.pos.clone(); game.noiseT = 0.5;
   }
   rpgMuzzleWorld() { return this.rpg.localToWorld(V().set(0, 0, -0.8)); }

@@ -1,4 +1,5 @@
 // Mission 2 "지옥의 참호전": hold our trench against 10 T-90s + infantry waves, retake NK trench 1, storm the 351 summit.
+import { splashRemotes } from './mp.js';
 import * as THREE from 'three';
 import { Mission } from './mission.js';
 import { Enemy } from './enemy.js';
@@ -26,8 +27,8 @@ export class Mission2 extends Mission {
     const team = side === 'nk' ? 'enemy' : 'ally';
     const ecfg = { team, accuracy: 0.8, damage: 8, runSpeed: 4.2, coverTime: 1.3 + Math.random() * 1.6, ...cfg };
     const pool = this.pool && this.pool[side]; const reused = pool && pool.length > 0;
-    const e = reused ? pool.pop().reuse(V3(x, z), yaw, ecfg) : new Enemy(tpl, g.assets.clips, g, V3(x, z), yaw, ecfg);
-    e.name = cfg.name || (team === 'enemy' ? '북한군 소총수' : '아군'); e.zone = cfg.zone || null; e.side = side;
+    const e = reused ? pool.pop().reuse(V3(x, z, cfg.y), yaw, ecfg) : new Enemy(tpl, g.assets.clips, g, V3(x, z, cfg.y), yaw, ecfg);
+    e.name = cfg.name || (team === 'enemy' ? '북한군 소총수' : '아군'); e.zone = cfg.zone || null; e.side = side; e.netId = (this.netSeq = ((this.netSeq || 0) + 1) & 0x7fff); e.puppet = false; e.ptgt = null;
     if (!g.q.shadows && !reused) { const b = new THREE.Mesh(g.blobGeo, g.blobMat); b.name = 'BLOB'; b.rotation.x = -Math.PI / 2; b.position.y = 0.02; e.root.add(b); }
     return e;
   }
@@ -169,6 +170,7 @@ export class Mission2 extends Mission {
     const g = this.g, p = g.player; const up = pos.clone().setY(pos.y + 0.4); const byP = src === 'player' || src === 'playerTank';
     if (src === 'enemy' && p.alive && p.inVehicle && p.inVehicle.kind === 'jeep') { const d = pos.distanceTo(p.inVehicle.center()); if (d < R + 1.5) p.inVehicle.damage(Math.round(dInf * 0.35 * (1 - d / (R + 1.5))), g); }
     if ((src === 'enemy' || src === 'player') && p.alive && !p.inVehicle) { const d = pos.distanceTo(p.chest()); if (d < R && hasLOS(g.colliders, up, p.chest())) p.damage(Math.round(dInf * 0.75 * (1 - d / R)), pos, g); }
+    if (src === 'enemy') splashRemotes(g, pos, R, dInf);
     if (src !== 'enemy') for (const e of g.enemies) {
       if (e.dead) continue; const c = e.pos.clone().setY(e.pos.y + 1); const d = pos.distanceTo(c);
       if (d < R && hasLOS(g.colliders, up, c)) {
