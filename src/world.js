@@ -6,9 +6,10 @@ import { height2, colorAt2, gridLines, layout2, BOUNDS2 } from './world2.js';
 import { height3, BOUNDS3 } from './world3.js';
 import { height4, BOUNDS4 } from './world4.js';
 import { height5, BOUNDS5 } from './world5.js';
+import { height6, BOUNDS6 } from './world6.js';
 
 export const MAPSTATE = { id: 1 };
-export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); if (id === 5) Object.assign(BOUNDS, BOUNDS5); }
+export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); if (id === 5) Object.assign(BOUNDS, BOUNDS5); if (id === 6) Object.assign(BOUNDS, BOUNDS6); }
 
 export const BOUNDS = { minX: -40, maxX: 40, minZ: -110, maxZ: 46 };
 // hills: 89고지 (west), 112고지 (east), 147고지 (objective), plus the berm the enemy tank hides behind
@@ -25,8 +26,9 @@ export const roadX = z => 3 + Math.sin(z * 0.05) * 2;
 export const UNDER = { zones: [] };
 export function groundAt(x, z, y) { const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || (u.near ? y < u.floor(x, z) + 4.2 : y < h - 1.2))) return u.floor(x, z); return h; }
 // inside a walkable underground space (so rays and bullets aren't stopped by the terrain above it)
+export function underFloor(x, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) return u.floor(x, z); return null; }
 export function openUnder(x, y, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) { const f = u.floor(x, z); if (y > f - 0.4 && y < (u.ceil ? u.ceil(x, z) : f + 4.5)) return true; } return false; }
-export function heightAt(x, z) { return MAPSTATE.id === 5 ? height5(x, z) : MAPSTATE.id === 4 ? height4(x, z) : MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
+export function heightAt(x, z) { return MAPSTATE.id === 6 ? height6(x, z) : MAPSTATE.id === 5 ? height5(x, z) : MAPSTATE.id === 4 ? height4(x, z) : MAPSTATE.id === 3 ? height3(x, z) : MAPSTATE.id === 2 ? height2(x, z) : height1(x, z); }
 function height1(x, z) {
   let h = 0;
   for (const H of HILLS) { const hr = Math.hypot((x - H.x) / H.sx, z - H.z); if (hr < H.flat + H.slope) h += H.top * sstep(1 - (hr - H.flat) / H.slope); }
@@ -352,14 +354,14 @@ function mergeStatic(scene, keep, quality) {
 // ---------- geometry helpers ----------
 // building footprints: a Box3 can carry .poly = [x0,z0,x1,z1,...] (a vertical prism between min.y and max.y)
 export function pointInPoly(P, x, z) { let ins = false; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const xi = P[i], zi = P[i + 1], xj = P[j], zj = P[j + 1]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins; } return ins; }
-function polyHit(o, d, t0, t1, b) { // first t in [t0,t1] where the segment is inside the prism
-  const P = b.poly; const y = t => o.y + d.y * t; const inY = t => { const yy = y(t); return yy >= b.min.y && yy <= b.max.y; };
-  if (pointInPoly(P, o.x + d.x * t0, o.z + d.z * t0) && inY(t0)) return t0;
+// first t in [t0,t1] where the ray is inside the footprint (exact edge crossings: even a 10 cm shield can't be skipped)
+function polyHit(o, d, t0, t1, P) {
+  if (pointInPoly(P, o.x + d.x * t0, o.z + d.z * t0)) return t0;
   let best = -1;
   for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
-    const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az; const den = d.x * ez - d.z * ex; if (Math.abs(den) < 1e-9) continue;
-    const wx = ax - o.x, wz = az - o.z; const t = (wx * ez - wz * ex) / den, u = (wx * d.z - wz * d.x) / den;
-    if (u < 0 || u > 1 || t < t0 || t > t1) continue; if (!inY(t)) continue; if (best < 0 || t < best) best = t;
+    const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az; const den = d.x * ez - d.z * ex; if (den < 1e-9 && den > -1e-9) continue;
+    const wx = ax - o.x, wz = az - o.z; const t = (wx * ez - wz * ex) / den; if (t < t0 - 0.02 || t > t1 + 0.02 || (best >= 0 && t >= best)) continue;   // the slack matters: a square building's walls lie exactly on its box
+    const u = (wx * d.z - wz * d.x) / den; if (u >= -1e-6 && u <= 1 + 1e-6) best = t < 0 ? 0 : t;
   }
   return best;
 }
@@ -369,20 +371,16 @@ export function rectPoly(cx, cz, hw, hl, yaw, out = new Float32Array(8)) {
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { out[k++] = cx + sx * hw * c + sz * hl * s; out[k++] = cz - sx * hw * s + sz * hl * c; }
   return out;
 }
+// A collider is a Box3. Optional: .poly = true footprint (rotated wrecks, buildings), .parts = several boxes with footprints
+// (tanks: two tracks, a hull with clearance underneath, a turret). The Box3 itself is then only the outer bound.
 export function segmentHitsBox(o, d, len, b) {
-  if (b.max.x < b.min.x) return -1; // empty box (inactive vehicle)
-  let tmin = 0, tmax = len;
-  for (const ax of ['x', 'y', 'z']) {
-    if (Math.abs(d[ax]) < 1e-8) { if (o[ax] < b.min[ax] || o[ax] > b.max[ax]) return -1; continue; }
-    let t1 = (b.min[ax] - o[ax]) / d[ax], t2 = (b.max[ax] - o[ax]) / d[ax];
-    if (t1 > t2) [t1, t2] = [t2, t1];
-    tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return -1;
-  }
-  if (b.poly) { // true footprint (rotated wrecks, tanks, building outlines) inside the bounding box
-    for (let t = tmin; t <= tmax + 1e-6; t += 0.2) if (pointInPoly(b.poly, o.x + d.x * t, o.z + d.z * t)) return t;
-    return -1;
-  }
-  return b.poly ? polyHit(o, d, tmin, tmax, b) : tmin;
+  const mn = b.min, mx = b.max; if (mx.x < mn.x) return -1; // empty box (inactive vehicle)
+  let t0 = 0, t1 = len, a, c;
+  if (d.x < 1e-8 && d.x > -1e-8) { if (o.x < mn.x || o.x > mx.x) return -1; } else { a = (mn.x - o.x) / d.x; c = (mx.x - o.x) / d.x; if (a > c) { const s = a; a = c; c = s; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return -1; }
+  if (d.z < 1e-8 && d.z > -1e-8) { if (o.z < mn.z || o.z > mx.z) return -1; } else { a = (mn.z - o.z) / d.z; c = (mx.z - o.z) / d.z; if (a > c) { const s = a; a = c; c = s; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return -1; }
+  if (d.y < 1e-8 && d.y > -1e-8) { if (o.y < mn.y || o.y > mx.y) return -1; } else { a = (mn.y - o.y) / d.y; c = (mx.y - o.y) / d.y; if (a > c) { const s = a; a = c; c = s; } if (a > t0) t0 = a; if (c < t1) t1 = c; if (t0 > t1) return -1; }
+  if (b.parts) { let best = -1; for (const p of b.parts) { const t = segmentHitsBox(o, d, best >= 0 ? best : len, p); if (t >= 0 && (best < 0 || t < best)) best = t; } return best; }
+  return b.poly ? polyHit(o, d, t0, t1, b.poly) : t0;
 }
 // first t where the ray dips below the terrain (or -1)
 export function terrainHit(o, d, len) {
@@ -397,15 +395,22 @@ export function terrainHit(o, d, len) {
   }
   return -1;
 }
+// nearest wall / terrain hit along a ray, or -1. Boxes outside the ray's bounds are rejected with a few comparisons.
 export function rayWorld(colliders, o, d, len) {
-  let best = len, hit = false;
-  for (const b of colliders) { const t = segmentHitsBox(o, d, best, b); if (t >= 0 && t < best) { best = t; hit = true; } }
+  let best = len, hit = false; const ex = o.x + d.x * len, ez = o.z + d.z * len;
+  const x0 = o.x < ex ? o.x : ex, x1 = o.x < ex ? ex : o.x, z0 = o.z < ez ? o.z : ez, z1 = o.z < ez ? ez : o.z;
+  for (let i = 0; i < colliders.length; i++) { const b = colliders[i]; if (b.min.x > x1 || b.max.x < x0 || b.min.z > z1 || b.max.z < z0) continue;
+    const t = segmentHitsBox(o, d, best, b); if (t >= 0 && t < best) { best = t; hit = true; } }
   const th = terrainHit(o, d, best); if (th >= 0 && th < best) { best = th; hit = true; }
   return hit ? best : -1;
 }
-export function hasLOS(colliders, a, b) {
-  const d = b.clone().sub(a); const len = d.length(); d.divideScalar(len);
-  return rayWorld(colliders, a, d, len - 0.05) < 0;
+const _ld = new THREE.Vector3();
+export function hasLOS(colliders, a, b) { // stops at the first thing in the way
+  const d = _ld.copy(b).sub(a); const len = d.length(); if (len < 0.06) return true; d.multiplyScalar(1 / len); const L = len - 0.05;
+  const x0 = a.x < b.x ? a.x : b.x, x1 = a.x < b.x ? b.x : a.x, z0 = a.z < b.z ? a.z : b.z, z1 = a.z < b.z ? b.z : a.z;
+  for (let i = 0; i < colliders.length; i++) { const c = colliders[i]; if (c.min.x > x1 || c.max.x < x0 || c.min.z > z1 || c.max.z < z0) continue;
+    const t = segmentHitsBox(a, d, L, c); if (t >= 0 && t < L) return false; }
+  const th = terrainHit(a, d, L); return !(th >= 0 && th < L);
 }
 function pushOutPoly(b, p, r) {
   if (p.x < b.min.x - r || p.x > b.max.x + r || p.z < b.min.z - r || p.z > b.max.z + r) return;
@@ -416,26 +421,36 @@ function pushOutPoly(b, p, r) {
   if (inside) { const k = dist > 1e-6 ? (dist + r) / dist : 1; p.x += (bx - p.x) * k; p.z += (bz - p.z) * k; }
   else if (dist < r && dist > 1e-6) { p.x = bx + (p.x - bx) / dist * r; p.z = bz + (p.z - bz) / dist * r; }
 }
+function pushOut(b, p, r, y0, y1) { // returns true if it moved p
+  if (p.x < b.min.x - r || p.x > b.max.x + r || p.z < b.min.z - r || p.z > b.max.z + r) return false;
+  if (y1 < b.min.y || y0 > b.max.y - 0.35) return false;
+  const px = p.x, pz = p.z;
+  if (b.parts) { let m = false; for (const q of b.parts) m = pushOut(q, p, r, y0, y1) || m; return m; }
+  if (b.poly) { pushOutPoly(b, p, r); return p.x !== px || p.z !== pz; }
+  const cx = Math.max(b.min.x, Math.min(p.x, b.max.x)), cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
+  const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz; if (d2 >= r * r) return false;
+  if (d2 > 1e-8) { const d = Math.sqrt(d2); p.x = cx + dx / d * r; p.z = cz + dz / d * r; }
+  else { const ox = Math.min(p.x - b.min.x, b.max.x - p.x), oz = Math.min(p.z - b.min.z, b.max.z - p.z);
+    if (ox < oz) p.x = (p.x - b.min.x < b.max.x - p.x) ? b.min.x - r : b.max.x + r; else p.z = (p.z - b.min.z < b.max.z - p.z) ? b.min.z - r : b.max.z + r; }
+  return true;
+}
 export function collideCircle(colliders, p, r, y0, y1) {
-  for (const b of colliders) {
-    if (y1 < b.min.y || y0 > b.max.y - 0.35) continue;
-    if (b.poly) { pushOutPoly(b, p, r); continue; }
-    const cx = Math.max(b.min.x, Math.min(p.x, b.max.x)), cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
-    let dx = p.x - cx, dz = p.z - cz; const d2 = dx * dx + dz * dz;
-    if (d2 < r * r) {
-      if (d2 > 1e-8) { const d = Math.sqrt(d2); p.x = cx + dx / d * r; p.z = cz + dz / d * r; }
-      else {
-        const ox = Math.min(p.x - b.min.x, b.max.x - p.x), oz = Math.min(p.z - b.min.z, b.max.z - p.z);
-        if (ox < oz) p.x = (p.x - b.min.x < b.max.x - p.x) ? b.min.x - r : b.max.x + r; else p.z = (p.z - b.min.z < b.max.z - p.z) ? b.min.z - r : b.max.z + r;
-      }
-    }
-  }
+  for (let pass = 0; pass < 3; pass++) { let moved = false; // again while something still pushes: one wall must not shove you into the next
+    for (let i = 0; i < colliders.length; i++) if (pushOut(colliders[i], p, r, y0, y1)) moved = true;
+    if (!moved) break; }
   p.x = Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, p.x)); p.z = Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, p.z));
+}
+// is a standing body (its centre) inside something solid?
+export function insideSolid(colliders, x, z, y0, y1) {
+  for (const b of colliders) { if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z || y1 < b.min.y || y0 > b.max.y - 0.35) continue;
+    for (const q of b.parts || [b]) { if (x < q.min.x || x > q.max.x || z < q.min.z || z > q.max.z || y1 < q.min.y || y0 > q.max.y - 0.35) continue; if (!q.poly || pointInPoly(q.poly, x, z)) return true; } }
+  return false;
 }
 export function coverSpots(colliders) {
   const spots = [];
   const inside = (x, y, z) => colliders.some(b => x > b.min.x - 0.25 && x < b.max.x + 0.25 && z > b.min.z - 0.25 && z < b.max.z + 0.25 && y + 1 > b.min.y && y < b.max.y);
   for (const b of colliders) {
+    if (b.parts || b.temp) continue;   // vehicles move, shields are temporary
     if (b.poly) { // building: one spot outside the middle of each long wall
       const P = b.poly; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const ex = P[i] - P[j], ez = P[i + 1] - P[j + 1], L = Math.hypot(ex, ez); if (L < 5) continue;
         let nx = ez / L, nz = -ex / L; const mx = (P[i] + P[j]) / 2, mz = (P[i + 1] + P[j + 1]) / 2; if (pointInPoly(P, mx + nx * 0.5, mz + nz * 0.5)) { nx = -nx; nz = -nz; }

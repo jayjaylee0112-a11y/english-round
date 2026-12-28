@@ -8,6 +8,8 @@ export const toonRamp = (() => {
   const t = new THREE.DataTexture(new Uint8Array([105, 105, 105, 255, 180, 180, 180, 255, 255, 255, 255, 255]), 3, 1);
   t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
 })();
+// soldiers get a smooth shadow edge instead of three hard steps: rounder bodies, and no longer black in the dark
+export const softRamp = (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255, 184, 184, 184, 255, 224, 224, 224, 255, 255, 255, 255, 255]), 4, 1); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })();
 export const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp, ...extra });
 
 // gun specs in the gun's own file units. grip = pistol grip, h = barrel height above grip (cm), muzzle = cm forward of grip
@@ -23,7 +25,7 @@ export const GUNS = {
   magnum: { file: 'magnum.glb', scale: 100, grip: [-0.104, -0.023, 0], flip: false, h: 6.9, muzzle: 25, sight: [10.8, 23], name: '.357 매그넘', color: 0x4c5058 },
 };
 
-function drawTaegukgi() {
+export function drawTaegukgi() {
   const c = document.createElement('canvas'); c.width = 360; c.height = 240; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, 360, 240);
   const cx = 180, cy = 120, r = 60, a = Math.atan2(2, 3);
@@ -42,7 +44,7 @@ function drawTaegukgi() {
   }
   return c;
 }
-function drawUsFlag() {
+export function drawUsFlag() {
   const c = document.createElement('canvas'); c.width = 190; c.height = 100; const g = c.getContext('2d');
   for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? '#fff' : '#b22234'; g.fillRect(0, i * 100 / 13, 190, 100 / 13 + 1); }
   g.fillStyle = '#3c3b6e'; g.fillRect(0, 0, 76, 54); g.fillStyle = '#fff';
@@ -94,7 +96,7 @@ function toonify(root, tint) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
-    const conv = m => { const n = new THREE.MeshToonMaterial({ map: m.map || null, color: m.map ? 0xffffff : m.color, gradientMap: toonRamp });
+    const conv = m => { const n = new THREE.MeshToonMaterial({ map: m.map || null, color: m.map ? 0xffffff : m.color, gradientMap: softRamp, emissive: 0x15181b });   /* the black vest keeps its folds in the dark */
       n.color.multiply(new THREE.Color(tint)); return n; };
     o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
   });
@@ -112,6 +114,9 @@ export function gunModel(assets, kind, low = false) {
     let geo = o.geometry.clone(); for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
     if (geo.index) geo = geo.toNonIndexed(); geo.applyMatrix4(o.matrixWorld);
     if (!groups.has(mat)) groups.set(mat, []); groups.get(mat).push(geo); });
+  if (low && groups.size > 1) { // a soldier's gun is one mesh with painted corners instead of one mesh per colour: one draw call less for everybody on the field
+    const all = []; for (const [mat, geos] of groups) for (const geo of geos) { const n = geo.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) mat.color.toArray(c, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); all.push(geo); }
+    groups.clear(); groups.set(toon(0xffffff, { vertexColors: true, gradientMap: softRamp }), all); }
   const merged = new THREE.Group();
   for (const [mat, geos] of groups) { const mg = mergeGeometries(geos); if (!mg.attributes.normal) mg.computeVertexNormals(); const m = new THREE.Mesh(mg, mat); m.castShadow = true; merged.add(m); }
   merged.position.set(-spec.grip[0], -spec.grip[1], -spec.grip[2]);
@@ -142,7 +147,7 @@ function attachPatch(root, side, canvas, h, round, along = 0.45) {
   const src = round ? canvas : bordered(canvas);
   const tex = new THREE.CanvasTexture(src); tex.colorSpace = THREE.SRGBColorSpace;
   const w = h * src.width / src.height;
-  const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp, transparent: round, alphaTest: round ? 0.5 : 0, polygonOffset: true, polygonOffsetFactor: -4 }));
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshToonMaterial({ map: tex, gradientMap: softRamp, transparent: round, alphaTest: round ? 0.5 : 0, polygonOffset: true, polygonOffsetFactor: -4 }));
   patch.material.userData.outlineParameters = { visible: false };
   const axis = pf.clone().sub(pa).normalize();
   const out = sideDir.clone().sub(axis.clone().multiplyScalar(sideDir.dot(axis))).normalize();
@@ -155,7 +160,7 @@ function attachPatch(root, side, canvas, h, round, along = 0.45) {
 // Build a template soldier (cm units, at origin) for a side, with rifle + patches
 export function buildTemplate(assets, side, detail, lowGun = false) {
   const root = SkeletonUtils.clone(assets.meshes[detail] || assets.meshes.hi);
-  toonify(root, side === 'rok' ? 0xffffff : side === 'us' ? 0xe2cfa4 : 0xb89a62);
+  toonify(root, side === 'rok' ? 0xffffff : side === 'us' ? 0xe2cfa4 : 0xc4a870);
   // calibrate in the aiming-idle pose
   const mixer = new THREE.AnimationMixer(root);
   mixer.clipAction(assets.clips.Idle).play(); mixer.setTime(0); root.updateMatrixWorld(true);

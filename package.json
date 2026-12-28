@@ -1,0 +1,15 @@
+{
+  "name": "english-ground",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "ship": "node build.mjs --bump",
+    "start": "python3 -m http.server 8000"
+  },
+  "dependencies": {
+    "three": "0.170.0",
+    "esbuild": "0.28.2",
+    "firebase": "11.10.0"
+  }
+}

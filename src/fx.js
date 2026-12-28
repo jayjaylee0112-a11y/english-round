@@ -29,7 +29,7 @@ export class FX {
   initPools() {
     this.spPool = []; this.spFree = []; this.trPool = []; this.trNext = 0; this._v = new THREE.Vector3();
     for (let i = 0; i < 220; i++) {
-      const m = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: true }); const s = new THREE.Sprite(m); s.visible = false; s.renderOrder = 5; this.scene.add(s);
+      const m = new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false, fog: true }); const s = new THREE.Sprite(m); s.visible = false; s.renderOrder = 5; this.scene.add(s);
       const it = { o: s, life: 1, t: 0, grow: 0, vel: new THREE.Vector3(), moving: false, fade: 1, size: 1, rise: 0, live: false }; this.spPool.push(it); this.spFree.push(it);
     }
     for (let i = 0; i < 48; i++) {

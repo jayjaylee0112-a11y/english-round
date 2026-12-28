@@ -139,7 +139,7 @@ export function makeLobbyBg(host) {
 
   // quiet score: low strings pad, a slow minor piano-like motif, wind, far thunder of guns
   const audio = (() => {
-    let ac = null, master = null, timer = null, step = 0, muted = localStorage.getItem('lbMute') === '1';
+    let ac = null, master = null, timer = null, step = 0, muted = (() => { try { return localStorage.getItem('lbMute') === '1'; } catch (e) { return false; } })();
     const CH = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];       // Am F C G
     const hzOf = m => 440 * Math.pow(2, (m - 69) / 12);
     function start() {
@@ -169,7 +169,7 @@ export function makeLobbyBg(host) {
     }
     function stop() { if (!ac) return; const now = ac.currentTime; master.gain.cancelScheduledValues(now); master.gain.setValueAtTime(master.gain.value, now); master.gain.linearRampToValueAtTime(0, now + 1.5);
       setTimeout(() => { clearInterval(timer); ac.close(); ac = null; }, 1700); }
-    function toggle() { muted = !muted; localStorage.setItem('lbMute', muted ? '1' : '0'); if (master) master.gain.value = muted ? 0 : 0.5; return muted; }
+    function toggle() { muted = !muted; try { localStorage.setItem('lbMute', muted ? '1' : '0'); } catch (e) {} if (master) master.gain.value = muted ? 0 : 0.5; return muted; }
     return { start, stop, boom, toggle, get muted() { return muted; } };
   })();
 

@@ -1,11 +1,15 @@
 // First-person player: movement, collision, weapon (M4 viewmodel using the soldier's own arms), aim assist.
-import { mgBurst } from './vehicles.js';
+import { zipAt, zipLen } from './details.js';
+import { wet } from './world6.js';
+import { ZIPS4 } from './route4.js';
+import { mgBurst, CLEARANCE } from './vehicles.js';
 import * as THREE from 'three';
-import { Soldier } from './enemy.js';
+import { Soldier, pruneBones } from './enemy.js';
+import { armGeo, grip } from './heroes.js';
 import { toonRamp, gunModel, toon } from './assets.js';
 import { paintedRpg } from './paint.js';
-import { collideCircle, rayWorld, heightAt, groundAt, rectPoly } from './world.js';
-import { sfx } from './audio.js';
+import { collideCircle, rayWorld, heightAt, groundAt, rectPoly, insideSolid } from './world.js';
+import { sfx, setWind, setEngine } from './audio.js';
 
 const V = () => new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -61,7 +65,7 @@ export class Player {
   constructor(game, template, clips, camera) {
     this.game = game; this.cam = camera;
     this.pos = new THREE.Vector3(0, 0, 38); this.y = 0; this.vy = 0; this.yaw = 0; this.pitch = 0;
-    this.crouch = false; this.crouchK = 0; this.sprint = false; this.ads = false; this.adsK = 0;
+    this.crouch = false; this.crouchK = 0; this.proneK = 0; this.shields = 3; this.sprint = false; this.ads = false; this.adsK = 0;
     this.hp = 100; this.alive = true; this.regenT = 0; this.speed2d = 0; this.inCoverTime = 0;
     this.mag = 30; this.reserve = 150; this.reloading = 0; this.fireCd = 0; this.grenades = 2; this.grenadeCd = 0;
     this.shots = 0; this.hits = 0; this.heads = 0; this.kills = 0;
@@ -73,6 +77,7 @@ export class Player {
     const hide = n => { const b = this.vm.model.getObjectByName('mixamorig' + n); if (b) b.scale.setScalar(0.0001); };
     ['Head', 'LeftUpLeg', 'RightUpLeg'].forEach(hide);
     this.vm.model.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; if (/Lens_cover/i.test(o.name)) o.visible = false; } });
+    { const F = Soldier.fineGeo, L = []; this.vm.model.traverse(o => { if (o.isSkinnedMesh) L.push(o); }); if (F && F.length === L.length) L.forEach((o, i) => { const g = armGeo(F[i], o.skeleton.bones); if (g.index.count) o.geometry = g; else o.visible = false; }); }
     this.vmScene = new THREE.Scene(); this.vmRoot = new THREE.Group(); this.vmScene.add(this.vmRoot); this.vmRoot.add(this.vm.root);
     this.vmScene.add(new THREE.HemisphereLight(0xe6eeff, 0x5a5040, 1.6));
     const dl = new THREE.DirectionalLight(0xfff1dc, 2.2); dl.position.set(0.5, 1, 0.3); this.vmScene.add(dl);
@@ -81,6 +86,7 @@ export class Player {
     // alternate gun models inside the hand-held rifle group (grip at origin, barrel +Z)
     this.vmGuns = { m4: this.vm.rifle.children[0] }; this.vmGunData = { m4: { ...this.vm.rifle.userData } };
     for (const k of GUN_KINDS) if (k !== 'm4') { const gm = gunModel(game.assets, k); const inner = gm.children[0]; inner.visible = false; this.vm.rifle.add(inner); this.vmGuns[k] = inner; this.vmGunData[k] = { ...gm.userData }; }
+    pruneBones(this.vm.root);
     // muzzle flash sprite in the viewmodel scene
     const fc = document.createElement('canvas'); fc.width = fc.height = 64; const g = fc.getContext('2d'); g.translate(32, 32);
     const gr = g.createRadialGradient(0, 0, 0, 0, 0, 30); gr.addColorStop(0, 'rgba(255,255,220,1)'); gr.addColorStop(0.3, 'rgba(255,190,80,0.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
@@ -107,22 +113,16 @@ export class Player {
   // V: plant a ballistic shield in front of you; crouch (C) behind it and bullets can't reach you. 3 per resupply.
   deployShield() {
     const g = this.game; if (this.inVehicle || !this.alive) return;
-    if ((this.shields ?? 3) <= 0) { g.hud.toast('방패가 없어요 — 탄약 보급을 받으면 3개 충전'); return; }
-    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), x = this.pos.x + fx * 1.3, z = this.pos.z + fz * 1.3, y = groundAt(x, z, this.y + 0.5);
-    if (!g.shieldMesh) { const s = new THREE.Group(), dark = toon(0x2c3036), rim = toon(0x5d636b), win = toon(0x7fa7bd);
-      const add = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); s.add(o); };
-      add(1.36, 1.16, 0.1, 0, 0.62, 0, dark); add(1.4, 0.08, 0.12, 0, 1.22, 0, rim); add(1.4, 0.08, 0.12, 0, 0.04, 0, rim); add(0.5, 0.14, 0.11, 0, 1.0, -0.005, win);
-      for (const sx of [-0.55, 0.55]) add(0.06, 0.5, 0.06, sx, 0.25, 0.28, rim);
-      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.16), new THREE.MeshBasicMaterial({ color: 0xffd36a })); tag.position.set(0, 0.62, -0.056); tag.rotation.y = Math.PI; s.add(tag);
-      g.shieldMesh = s; g.shields = []; }
-    const m = g.shieldMesh.clone(); m.position.set(x, y, z); m.rotation.y = this.yaw; g.scene.add(m);
-    const box = new THREE.Box3(new THREE.Vector3(x - 0.75, y, z - 0.75), new THREE.Vector3(x + 0.75, y + 1.2, z + 0.75)); box.poly = rectPoly(x, z, 0.7, 0.08, this.yaw);   // wide across the view, thin along it
-    g.colliders.push(box); g.shields.push({ m, box });
-    if (g.shields.length > 6) { const o = g.shields.shift(); g.scene.remove(o.m); const i = g.colliders.indexOf(o.box); if (i >= 0) g.colliders.splice(i, 1); }
-    this.shields = (this.shields ?? 3) - 1; sfx.pickup(); g.hud.toast(`방패 설치! C로 앉으면 총알을 막아요 (남은 방패 ${this.shields})`);
+    if (this.shields <= 0) { g.hud.toast('방패가 없어요 — 탄약 보급을 받으면 3개 충전'); return; }
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); // closer if a wall is right in front; never inside it
+    let t = rayWorld(g.colliders, V().set(this.pos.x, this.y + 0.6, this.pos.z), V().set(fx, 0, fz), 1.6); const d = t < 0 ? 1.3 : Math.min(1.3, t - 0.15);
+    if (d < 0.6) { g.hud.toast('여기에는 방패를 세울 자리가 없어요'); return; }
+    const x = this.pos.x + fx * d, z = this.pos.z + fz * d, y = groundAt(x, z, this.y + 0.5);
+    g.addShield({ x, y, z, w: this.yaw }, 'me'); if (g.mp) g.mp.sendShield({ x, y, z, w: this.yaw });
+    this.shields--; sfx.pickup(); g.hud.toast(`방패 설치! C로 앉으면 총알을 막아요 (남은 방패 ${this.shields})`);
   }
   get hasRPG() { return this.inv.some(w => w && w.type === 'rpg'); }
-  resetInventory() { this.shields = 3; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
+  resetInventory() { this.shields = 3; this.zip = null; this.aboard = null; this.akScope = false; this.proneK = 0; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
   saveCur() { const w = this.inv[this.cur]; if (!w) return; if (w.type === 'rpg') { w.mag = this.rpgLoaded; w.reserve = this.rpgAmmo; } else { w.mag = this.mag; w.reserve = this.reserve; } }
   loadCur() {
     const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = (this.weapon === 'ak' && this.akScope ? WEAPONS.akS : WEAPONS[this.weapon]) || WEAPONS.m4;
@@ -148,7 +148,7 @@ export class Player {
   dropCurrent() {
     const w = this.inv[this.cur]; if (!w) return; if (this.inv.filter(Boolean).length <= 1) { this.game.hud.toast('마지막 무기는 버릴 수 없어요'); return; }
     this.saveCur(); this.inv[this.cur] = null; const f = this.forward(); f.y = 0; f.normalize();
-    this.game.mission.spawnDrop({ ...w }, this.pos.clone().addScaledVector(f, 1.2));
+    { const at = this.pos.clone().addScaledVector(f, 1.2); if (this.game.mission) { const t = rayWorld(this.game.colliders, V().set(this.pos.x, this.y + 0.5, this.pos.z), f, 1.3); if (t >= 0) at.copy(this.pos).addScaledVector(f, Math.max(0, t - 0.3)); this.game.mission.spawnDrop({ ...w, atY: groundAt(at.x, at.z, this.y + 0.3) }, at); } }
     const next = this.inv.findIndex(Boolean); this.cur = next; this.reloading = 0; this.rpgReload = 0; this.loadCur(); this.switchT = 0.45;
   }
   calibrateViewmodel() {
@@ -163,31 +163,55 @@ export class Player {
     this.sightLocal = new THREE.Vector3(0, u.h + 7.3, 9.5);
     this.baseQ = q.clone();
   }
-  eye(out = V()) { return out.set(this.pos.x, this.y + 1.62 - this.crouchK * 0.6, this.pos.z); }
-  chest(out = V()) { if (this.inVehicle) return this.inVehicle.turretTop(out).add(V().set(0, 0.35, 0)); return out.set(this.pos.x, this.y + 1.25 - this.crouchK * 0.45, this.pos.z); }
+  eye(out = V()) { return out.set(this.pos.x, this.y + 1.62 - this.crouchK * 0.6 - this.proneK * 0.66, this.pos.z); }
+  chest(out = V()) { if (this.inVehicle) return this.inVehicle.turretTop(out).add(V().set(0, 0.35, 0)); return out.set(this.pos.x, this.y + 1.25 - this.crouchK * 0.45 - this.proneK * 0.5, this.pos.z); }
   forward(out = V()) { return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
   rightVec(out = V()) { return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); }
 
   damage(n, fromPos, game) {
     if (!this.alive) return;
+    if (this.aboard && this.aboard.kind === 'heli') return;
     if (this.inVehicle) { this.inVehicle.damage(n * 0.2, game); return; }
-    if (game.map >= 3) { if (this.protectT > 0) return; n *= 0.45; } // easier on the long map; spawn protection after respawn
+    if (this.inJet && this.inJet.isHeli && !this.inJet.dead) { this.inJet.hit(n * 0.35, fromPos); return; }
+    if (game.map >= 3) { if (this.protectT > 0) return; n *= game.intro && game.intro.active ? 0.12 : (game.mission.playerDmg ?? 0.45) * (this.zip || this.aboard ? 0.4 : 1); } // easier on the long map; spawn protection after respawn
     this.hp -= n; this.regenT = 4; sfx.hurt(); game.hud.damageFrom(fromPos);
-    if (this.hp <= 0) { this.hp = 0; this.alive = false; game.onPlayerDeath(); }
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; if (this.zip) { this.zip = null; setWind(0); } this.aboard = null; game.onPlayerDeath(); }
+  }
+
+  // tank next to / above us: 0 none, 1 beside it, 2 under the hull
+  tankOver() {
+    let r = 0; for (const v of this.game.vehicles || []) { if (!v.box.parts || !v.active) continue; const dx = this.pos.x - v.pos.x, dz = this.pos.z - v.pos.z; if (dx * dx + dz * dz > 49) continue;
+      const c = Math.cos(v.yaw), s = Math.sin(v.yaw), lx = dx * c - dz * s - v.centerOff.x, lz = dx * s + dz * c - v.centerOff.z;
+      if (Math.abs(lx) < v.half.x && Math.abs(lz) < v.half.z + 0.36) return 2; if (Math.abs(lx) < v.half.x - 0.5 && Math.abs(lz) < v.half.z + 1.1) r = 1; }
+    return r;
   }
 
   // ---- aim assist: find the enemy closest to the crosshair inside a cone ----
   assistTarget(maxDeg) {
-    const e = this.eye(), f = this.forward(); let best = null, bestA = maxDeg * Math.PI / 180;
+    const e = this.eye(), f = this.forward(); const max = maxDeg * Math.PI / 180, cand = [];
     for (const en of this.game.enemies) {
-      if (en.dead) continue; const c = en.bones.spine2.getWorldPosition(V());
-      const to = c.clone().sub(e); const d = to.length(); if (d > 70) continue; to.divideScalar(d);
-      const a = Math.acos(Math.max(-1, Math.min(1, to.dot(f)))); const allow = bestA + Math.atan(0.5 / d);
-      if (a < allow && this.game.los(e, c)) { bestA = a; best = { en, c, a, d }; }
+      if (en.dead || en.sleep) continue; const dx = en.pos.x - e.x, dy = en.pos.y + 1.1 - e.y, dz = en.pos.z - e.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > 4900) continue;
+      const d = Math.sqrt(d2), a = Math.acos(Math.max(-1, Math.min(1, (dx * f.x + dy * f.y + dz * f.z) / d))); if (a < max + Math.atan(0.9 / d)) cand.push({ en, a, d });
     }
-    return best;
+    cand.sort((x, y) => x.a - y.a);
+    for (const c of cand.slice(0, 4)) { c.c = c.en.chest(V()); const to = c.c.clone().sub(e); c.d = to.length(); c.a = Math.acos(Math.max(-1, Math.min(1, to.dot(f) / c.d))); if (c.a < max + Math.atan(0.5 / c.d) && this.game.los(e, c.c)) return c; }
+    return null;
   }
 
+  // on the hovercraft or in the helicopter (Incheon): the mission moves you, your hands stay free
+  rideMove(dt, inp) {
+    const g = this.game; this.crouch = inp.crouch; this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10); this.proneK = 0; this.sprint = false; this.ads = inp.ads && !this.reloading; this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
+    this.vel.set(0, 0, 0); this.vy = 0; this.airborne = false; this.underground = false; this.speed2d = 0; g.mission.ridePos(this, this.aboard, inp, dt);
+  }
+  // riding the zipline from Namsan: hands-free, so aiming and shooting still work
+  zipMove(dt, inp) {
+    const z = this.zip, g = this.game; this.crouch = false; this.crouchK *= 0.8; this.proneK = 0; this.sprint = false; this.ads = inp.ads && !this.reloading; this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
+    z.lift = Math.min(1, z.lift + dt * 1.4); if (z.lift >= 1) { const Z = ZIPS4[z.k], L = zipLen(z.k), left = (1 - z.t) * L; z.v = left < 45 ? Math.max(9, z.v - dt * 22) : Math.min(Z.max, z.v + dt * 12); z.t += z.v * dt / L; }
+    const c = zipAt(z.k, Math.min(1, z.t)), k = z.lift * z.lift * (3 - 2 * z.lift); c.y -= 3.0; this.pos.set(z.x0 + (c.x - z.x0) * k, 0, z.z0 + (c.z - z.z0) * k); if (z.t > 0) this.pos.set(c.x, 0, c.z); this.y = z.y0 + (c.y - z.y0) * k; this.pos.y = this.y;
+    { const L = zipLen(z.k), A = zipAt(z.k, z.t - 14 / L), B = zipAt(z.k, z.t + 14 / L), h = Math.atan2(-(B.x - A.x), -(B.z - A.z)); if (z.h !== undefined) this.yaw += Math.atan2(Math.sin(h - z.h), Math.cos(h - z.h)); z.h = h; }   // the view turns with the line, the mouse still aims freely
+    this.vel.set(0, 0, 0); this.vy = 0; this.airborne = false; this.underground = false; this.speed2d = 0; setWind(0.35 + z.v / 90, 0.7);
+    if (z.t >= 1) { this.zip = null; setWind(0); this.y = this.pos.y = groundAt(this.pos.x, this.pos.z, this.y); this.protectT = Math.max(this.protectT || 0, 2.5); if (z.k) sfx.tankStart(); g.hud.banner(z.k ? '세종대로 도착' : 'N서울타워 도착', z.k ? '국군 전차와 함께 시청역으로! · Advance with the tank' : '전파방해 기지의 코어를 파괴하라'); sfx.objective(); }
+  }
   update(dt, inp) {
     const game = this.game;
     if (!this.alive) { this.cam.position.lerp(this.eye().setY(this.y + 0.4), dt * 2); return; }
@@ -208,17 +232,22 @@ export class Player {
     }
     this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + this.recoil * dt * 0));
     // --- move ---
-    this.crouch = inp.crouch; this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
+    if (this.aboard) this.rideMove(dt, inp); else if (this.zip) this.zipMove(dt, inp); else {
+    const over = this.tankOver(); this.crouch = inp.crouch || (over === 2 && this.proneK > 0.5); const prone = this.crouch && over > 0;
+    this.proneK += ((prone ? 1 : 0) - this.proneK) * Math.min(1, dt * 9); this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
     this.ads = inp.ads && !this.reloading && !(this.weapon === 'rpg' && this.rpgReload); this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
     this.sprint = inp.sprint && inp.mz > 0 && !this.ads && !this.crouch;
-    const sp = this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6;
+    const sp = prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6;
     const fwd = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = this.rightVec();
     const wish = V().addScaledVector(fwd, inp.mz).addScaledVector(right, inp.mx); if (wish.lengthSq() > 1) wish.normalize();
     const floor0 = groundAt(this.pos.x, this.pos.z, this.y); const ground = this.y <= floor0 + 0.06;
     const acc = ground ? 12 : 3; this.vel.x += (wish.x * sp - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wish.z * sp - this.vel.z) * Math.min(1, dt * acc);
     const ox = this.pos.x, oz = this.pos.z;
-    { const n = Math.max(1, Math.ceil(Math.hypot(this.vel.x, this.vel.z) * dt / 0.15)); for (let k = 0; k < n; k++) {   // small steps: never skip through a thin wall
-      this.pos.x += this.vel.x * dt / n; this.pos.z += this.vel.z * dt / n; collideCircle(game.colliders, this.pos, 0.38, this.y + 0.1, this.y + 1.7 - this.crouchK * 0.6); } }
+    const top = this.y + (prone && this.proneK > 0.6 ? CLEARANCE - 0.38 : 1.7 - this.crouchK * 0.6), solid = () => insideSolid(game.colliders, this.pos.x, this.pos.z, this.y + 0.12, top - 0.02);
+    { const n = Math.max(1, Math.ceil(Math.hypot(this.vel.x, this.vel.z) * dt / 0.15)); const wasIn = solid();   // small steps: never skip through a thin wall
+      for (let k = 0; k < n; k++) { const bx = this.pos.x, bz = this.pos.z; this.pos.x += this.vel.x * dt / n; this.pos.z += this.vel.z * dt / n; collideCircle(game.colliders, this.pos, 0.38, this.y + 0.1, top);
+        if (!wasIn && (solid() || Math.hypot(this.pos.x - bx, this.pos.z - bz) > 0.6)) { this.pos.x = bx; this.pos.z = bz; this.vel.x = this.vel.z = 0; break; } } }   // squeezed into or thrown over a wall: stay where you were
+    if (game.map === 6 && wet(this.pos.x, this.pos.z)) { if (!wet(ox, oz)) { this.pos.x = ox; this.pos.z = oz; this.vel.x = this.vel.z = 0; } else { game.hud.toast('바다에 빠졌다 — 가장 가까운 거점으로 돌아간다'); game.mission.respawn(); return; } }   // no swimming in full gear
     let floor = groundAt(this.pos.x, this.pos.z, this.y);
     { const md = Math.hypot(this.pos.x - ox, this.pos.z - oz); if (ground && md > 1e-4) { const grade = (floor - floor0) / md; // steep uphill is slow going
       if (grade > 0.6) { const k = Math.max(0.22, 1.5 - grade * 0.85); this.pos.x = ox + (this.pos.x - ox) * k; this.pos.z = oz + (this.pos.z - oz) * k; floor = groundAt(this.pos.x, this.pos.z, this.y); } } }
@@ -229,6 +258,8 @@ export class Player {
     this.airborne = this.y > floor + 0.06; this.pos.y = this.y; this.underground = floor < heightAt(this.pos.x, this.pos.z) - 1.2;
     this.speed2d = Math.hypot(this.vel.x, this.vel.z);
     this.bobT += dt * this.speed2d * (this.sprint ? 1.25 : 1.6) * (ground ? 1 : 0);
+    }
+    if (this.aboard && this.aboard.kind === 'heli') { this.nearDrop = this.nearTank = this.nearJet = this.nearZip = this.nearRide = this.nearMortar = null; this.updateCamera(dt); return; }   // you are the helicopter's eyes: no hands, no gun
     // --- weapon ---
     this.fireCd -= dt; this.grenadeCd -= dt; this.inCoverTime += dt;
     // inventory: 1-8 select, Q last weapon, wheel cycles, X drop, E pick up
@@ -239,10 +270,14 @@ export class Player {
     if (inp.shield) this.deployShield();
     if (inp.scopeT && this.weapon === 'ak') { this.akScope = !this.akScope; this.wdef = this.akScope ? WEAPONS.akS : WEAPONS.ak; this.game.hud.banner(this.akScope ? 'AK-Ø 저격 모드' : 'AK-Ø 돌격 모드', this.akScope ? '조준경 장착 · 한 발 한 발 강하게 (B: 돌격 모드)' : '빠른 연사 (B: 저격 모드)'); }
     this.nearDrop = this.game.mission.nearestDrop(this.pos);
-    this.nearTank = null; this.nearJet = null;
-    if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
+    this.nearTank = null; this.nearJet = null; this.nearZip = null; this.nearRide = game.map === 6 && !game.mp ? game.mission.nearRide(this) : null; if (game.map === 4 && !this.zip && !this.nearDrop) { const k = ZIPS4.findIndex(z => Math.hypot(this.pos.x - z.pts[0][0], this.pos.z - z.pts[0][1]) < 6); if (k >= 0) this.nearZip = { k, name: ZIPS4[k].name, to: ZIPS4[k].to }; }
+    if (!this.nearRide && game.heli && game.heli.canBoard(this)) this.nearJet = game.heli; else if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
     if (!this.nearDrop && !game.mp) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2) { this.nearTank = v; break; }
-    if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
+    const MT = game.mission.mortars; this.nearMortar = MT && !this.nearDrop && !this.nearRide && !this.nearJet && !this.nearTank && !this.nearZip ? MT.near(this) : null;
+    if (inp.interact && this.nearMortar) MT.use(this.nearMortar, this);
+    else if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
+    else if (inp.interact && this.nearRide) { game.mission.board(this, this.nearRide.kind); return; }
+    else if (inp.interact && this.nearZip) { const k = this.nearZip.k, [A, B] = ZIPS4[k].pts; this.zip = { k, t: 0, v: 6, lift: 0, y0: this.y, x0: this.pos.x, z0: this.pos.z }; this.yaw = Math.atan2(-(B[0] - A[0]), -(B[1] - A[1])); this.pitch = k ? -0.12 : 0.1; sfx.pickup(); game.hud.banner(ZIPS4[k].name + '!', '타면서도 쏠 수 있다 · You can shoot while riding'); }
     else if (inp.interact && this.nearJet) { this.enterJet(this.nearJet); return; }
     else if (inp.interact && this.nearTank) { this.enterVehicle(this.nearTank); return; }
     this.switchT = Math.max(0, (this.switchT || 0) - dt);
@@ -261,7 +296,8 @@ export class Player {
         this.rpgLoaded = 0; this.fireCd = 0; this.shots++; this.inCoverTime = 0; game.noiseAt = this.pos.clone(); game.noiseT = 0.3;
         const f = this.forward(); const sp = (this.ads ? 0.4 : 1.6) * Math.PI / 180;
         f.x += (Math.random() - 0.5) * sp; f.y += (Math.random() - 0.5) * sp; f.normalize();
-        game.fireRocket(this.rpgMuzzleWorld(), f, 'player'); this.kick = 1.6; this.pitch += 0.02; game.shake = Math.max(game.shake, 0.25);
+        { const e = this.eye(), m = this.rpgMuzzleWorld(), d = m.clone().sub(e), L = d.length(); if (rayWorld(game.colliders, e, d.divideScalar(L), L) >= 0) m.copy(e); game.fireRocket(m, f, 'player'); }
+        this.kick = 1.6; this.pitch += 0.02; game.shake = Math.max(game.shake, 0.25);
       } else if (inp.firePressed && !this.rpgLoaded && this.rpgAmmo <= 0 && !this.rpgReload) sfx.click();
     }
     if (inp.grenade && this.grenades > 0 && this.grenadeCd <= 0 && !this.reloading) {
@@ -275,7 +311,7 @@ export class Player {
     this.kick = Math.max(0, this.kick - dt * 10);
     // regen
     if (this.regenT > 0) this.regenT -= dt; else this.hp = Math.min(100, this.hp + 25 * dt);
-    this.vm.mixer.update(dt);
+    this.vm.mixer.update(dt); grip(this.vm);
     this.updateCamera(dt);
   }
 
@@ -298,12 +334,13 @@ export class Player {
     let tWorld = rayWorld(game.colliders, e, dir, 200); if (tWorld < 0) tWorld = 200;
     let best = null, bestT = tWorld;
     for (const en of game.enemies) {
-      if (en.dead) continue; const hv = en.hitVolumes();
+      if (en.dead || en.sleep) continue; { const dx = en.pos.x - e.x, dy = en.pos.y + 0.9 - e.y, dz = en.pos.z - e.z, t = dx * dir.x + dy * dir.y + dz * dir.z; if (t < -1.5 || dx * dx + dy * dy + dz * dz - t * t > 4) continue; }   // nowhere near the line of fire
+      const hv = en.hitVolumes();
       const th = raySphere(e, dir, hv.head, hv.headR); if (th > 0 && th < bestT) { bestT = th; best = { en, head: true }; }
       const tb = rayCapsule(e, dir, hv.body[0], hv.body[1], hv.bodyR); if (tb > 0 && tb < bestT - 0.05) { bestT = tb; best = { en, head: false }; }
     }
     const hitPos = e.clone().addScaledVector(dir, bestT);
-    if (best) {
+    if (game.mission.fun && game.mission.fun.shot(e, dir, bestT)) { this.hits++; game.hud.hitmarker(false, false); } else if (best) {
       this.hits++; if (best.head) this.heads++;
       const killed = best.en.damage(best.head ? (W.head || 100) : W.dmg, this.pos, game);
       game.hud.hitmarker(killed, best.head); killed ? sfx.kill() : sfx.hit();
@@ -323,11 +360,11 @@ export class Player {
   }
   // ---------- driving an allied tank ----------
   enterJet(j) {
-    this.inJet = j; j.pilot = this; j.camP = null; this.nearJet = null; this.ads = false;
+    this.inJet = j; j.pilot = this; j.camP = null; this.nearJet = null; this.ads = false; if (j.isHeli) { this.zip = null; j.enter(this); return; }
     this.game.hud.banner('KF-16 탑승', 'W/S 스로틀 · 마우스 피치·롤 · A/D 러더 · 클릭 기관포 · Space 폭탄 · V 시점 · Z 하차(공중이면 비상탈출) · 조종기(LiteRadio) 연결 가능');
   }
   exitJet() {
-    const j = this.inJet; if (!j) return; const g = this.game;
+    const j = this.inJet; if (!j) return; const g = this.game; if (j.isHeli) { if (!(g.mission.fly === j)) j.leave(); return; }
     if (j.onGround && j.speed < 3) { this.inJet = null; j.pilot = null; const r = new THREE.Vector3(1, 0, 0).applyQuaternion(j.q).setY(0).normalize(); this.pos.copy(j.pos).addScaledVector(r, 5.5); this.pos.y = this.y = heightAt(this.pos.x, this.pos.z); this.vy = 0; this.yaw = Math.atan2(-r.x, -r.z) + Math.PI; this.pitch = 0; g.camera.up.set(0, 1, 0); return; }
     if (j.onGround) { g.hud.toast('멈춘 뒤에 내릴 수 있다'); return; }
     // in the air: eject and come down under the parachute; the empty jet flies on until it crashes
@@ -336,7 +373,7 @@ export class Player {
   }
   enterVehicle(v) {
     this.saveCur(); this.inVehicle = v; v.driver = this; v.glint.visible = false; this.reloading = 0; this.ads = false; this.adsK = 0;
-    this.tankCd = 0.5; this.tankZoom = 0; this.camDist = 10; this.vin = null; this.nearTank = null;
+    this.tankCd = 0.5; this.tankZoom = 0; this.camDist = 10; this.vin = null; this.nearTank = null; sfx.tankStart(); this.engT = v.gun === 'mg' ? 0.9 : 2.3;
     this.yaw = Math.atan2(-Math.sin(v.yaw + v.turretYaw), -Math.cos(v.yaw + v.turretYaw)) + Math.PI * 0; this.yaw = v.yaw + v.turretYaw + Math.PI; this.pitch = -0.08;
     this.game.hud.banner(v.gun === 'mg' ? '험비 탑승' : '전차 탑승', v.gun === 'mg' ? 'W/S 전진·후진 · A/D 핸들 · 마우스 기관총 조준 · 클릭(누르고 있기) 사격 · Z 하차' : 'W/S 전진·후진 · A/D 차체 회전 · 마우스 포탑 · 클릭 주포 · 우클릭 조준경 · Z 하차'); sfx.click();
   }
@@ -390,7 +427,7 @@ export class Player {
     v.box.makeEmpty(); let t = rayWorld(game.colliders, m, dir, 320); v.place();
     // direct hits on soldiers along the shell's path
     let hitE = null, bestT = t < 0 ? 320 : t;
-    for (const en of game.enemies) { if (en.dead) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < bestT && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.7) { bestT = tt; hitE = en; } }
+    for (const en of game.enemies) { if (en.dead || en.sleep) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < bestT && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.7) { bestT = tt; hitE = en; } }
     const at = m.clone().addScaledVector(dir, bestT);
     game.fx.muzzle(m, 6); game.fx.tracer(m, at); sfx.cannon(4); game.shake = Math.max(game.shake, 0.45); this.pitch += 0.015;
     game.fx.explosion(at); sfx.boom(at.distanceTo(this.pos));

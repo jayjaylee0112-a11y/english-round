@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { paintedRpg } from './paint.js';
 import { Enemy } from './enemy.js';
-import { heightAt, rayWorld, segmentHitsBox, hasLOS, HILL } from './world.js';
+import { heightAt, groundAt, rayWorld, segmentHitsBox, hasLOS, HILL } from './world.js';
 import { makeAbrams, makeAPC, makeEnemyTank, makeSlingshot } from './vehicles.js';
 import { toon, gunModel, toonRamp, buildTemplate } from './assets.js';
 import { WEAPONS } from './player.js';
@@ -171,9 +171,9 @@ export class Mission {
   }
   // ---------- dropped guns (can be picked up into the 8-slot inventory) ----------
   addEnemyDrop(obj, special) {
-    if (special) { const p = obj.getWorldPosition(new THREE.Vector3()); this.g.scene.remove(obj); this.spawnDrop({ type: special, mag: WEAPONS[special].mag, reserve: WEAPONS[special].mag * 2 }, p); return; }
+    if (special) { const p = obj.getWorldPosition(new THREE.Vector3()); this.g.scene.remove(obj); this.spawnDrop({ type: special, mag: WEAPONS[special].mag, reserve: WEAPONS[special].mag * 2, atY: groundAt(p.x, p.z, p.y) }, p); return; }
     this.drops.push({ type: 'ak', mag: 10 + Math.floor(Math.random() * 21), reserve: 30 + Math.floor(Math.random() * 61), obj, enemy: true });
-    const en = this.drops.filter(d => d.enemy); if (en.length > 14) { const old = en[0]; this.g.scene.remove(old.obj); this.drops.splice(this.drops.indexOf(old), 1); }
+    const en = this.drops.filter(d => d.enemy); if (en.length > 12) { const old = en[0]; this.g.scene.remove(old.obj); this.drops.splice(this.drops.indexOf(old), 1); }
   }
   spawnDrop(item, pos) {
     let obj;
@@ -207,13 +207,13 @@ export class Mission {
       const step = r.vel.clone().multiplyScalar(dt), len = step.length(), dir = step.clone().divideScalar(len);
       let hitT = len + 1, hitVeh = null;
       for (const v of g.vehicles) if (v.active && v.team !== 'ally') { const t = segmentHitsBox(r.pos, dir, len, v.box); if (t >= 0 && t < hitT) { hitT = t; hitVeh = v; } }
-      for (const e of g.enemies) if (!e.dead) { const c = e.bones.spine2.getWorldPosition(new THREE.Vector3()); const t = Math.max(0, Math.min(len, c.clone().sub(r.pos).dot(dir))); if (r.pos.clone().addScaledVector(dir, t).distanceTo(c) < 0.5 && t < hitT) { hitT = t; hitVeh = null; } }
+      for (const e of g.enemies) if (!e.dead && !e.sleep && e.pos.distanceToSquared(r.pos) < 40) { const c = e.bones.spine2.getWorldPosition(new THREE.Vector3()); const t = Math.max(0, Math.min(len, c.clone().sub(r.pos).dot(dir))); if (r.pos.clone().addScaledVector(dir, t).distanceTo(c) < 0.5 && t < hitT) { hitT = t; hitVeh = null; } }
       const tw = rayWorld(g.colliders, r.pos, dir, len); if (tw >= 0 && tw < hitT) { hitT = tw; hitVeh = (g.vehicles.find(v => v.box.containsPoint(r.pos.clone().addScaledVector(dir, tw + 0.05))) || null); if (hitVeh && hitVeh.team === 'ally') hitVeh = null; }
       if (hitT <= len || r.t > 4) {
         const at = r.pos.clone().addScaledVector(dir, Math.min(hitT, len)); g.scene.remove(r.mesh); g.rockets.splice(i, 1);
         g.fx.explosion(at); sfx.boom(at.distanceTo(g.player.pos)); g.shake = Math.max(g.shake, Math.max(0, 1 - at.distanceTo(g.player.pos) / 25));
         if (hitVeh && !hitVeh.dead) { const tank = hitVeh.kind === 'tank' || hitVeh.kind === 'abrams'; hitVeh.damage(tank ? Math.ceil(hitVeh.maxHp / 3 / (hitVeh.armor || 1)) + 1 : 34, g, true); g.hud.hitmarker(hitVeh.dead, false); }
-        this.splash(at, 4.2, 140, hitVeh ? 0 : 8, 'player');
+        this.splash(at, 4.2, 140, hitVeh ? 0 : 8, 'player'); if (g.mp) g.mp.noteBoom(at);
         continue;
       }
       r.pos.add(step); r.mesh.position.copy(r.pos); r.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);

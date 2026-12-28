@@ -1,4 +1,5 @@
 // Mission 2 "지옥의 참호전": hold our trench against 10 T-90s + infantry waves, retake NK trench 1, storm the 351 summit.
+import { heroTemplate, HEROES } from './miller.js';
 import { splashRemotes } from './mp.js';
 import * as THREE from 'three';
 import { Mission } from './mission.js';
@@ -23,7 +24,7 @@ export class Mission2 extends Mission {
     this.capLabel = '351고지 정상';
   }
   unit(side, x, z, yaw, cfg) {
-    const g = this.g; const tpl = side === 'nk' ? g.tplNk : side === 'us' ? g.tplUs : g.tplAlly;
+    const g = this.g; const tpl = side === 'nk' ? g.tplNk : side === 'us' ? g.tplUs : HEROES.includes(side) ? heroTemplate(g, side) : g.tplAlly;
     const team = side === 'nk' ? 'enemy' : 'ally';
     const ecfg = { team, accuracy: 0.8, damage: 8, runSpeed: 4.2, coverTime: 1.3 + Math.random() * 1.6, ...cfg };
     const pool = this.pool && this.pool[side]; const reused = pool && pool.length > 0;
@@ -167,12 +168,12 @@ export class Mission2 extends Mission {
   }
 
   splash(pos, R, dInf, dVeh, src, directVeh) {
-    const g = this.g, p = g.player; const up = pos.clone().setY(pos.y + 0.4); const byP = src === 'player' || src === 'playerTank';
+    if (this.mortars && src !== 'enemy') this.mortars.blast(pos, R); const g = this.g, p = g.player; const up = pos.clone().setY(pos.y + 0.4); const byP = src === 'player' || src === 'playerTank';
     if (src === 'enemy' && p.alive && p.inVehicle && p.inVehicle.kind === 'jeep') { const d = pos.distanceTo(p.inVehicle.center()); if (d < R + 1.5) p.inVehicle.damage(Math.round(dInf * 0.35 * (1 - d / (R + 1.5))), g); }
     if ((src === 'enemy' || src === 'player') && p.alive && !p.inVehicle) { const d = pos.distanceTo(p.chest()); if (d < R && hasLOS(g.colliders, up, p.chest())) p.damage(Math.round(dInf * 0.75 * (1 - d / R)), pos, g); }
     if (src === 'enemy') splashRemotes(g, pos, R, dInf);
     if (src !== 'enemy') for (const e of g.enemies) {
-      if (e.dead) continue; const c = e.pos.clone().setY(e.pos.y + 1); const d = pos.distanceTo(c);
+      if (e.dead || e.sleep || e.pos.distanceToSquared(pos) > 400) continue; const c = e.pos.clone().setY(e.pos.y + 1); const d = pos.distanceTo(c);
       if (d < R && hasLOS(g.colliders, up, c)) {
         const killed = e.damage(Math.round(dInf * (1 - d / R)), pos, g);
         if (killed) { if (byP) { p.kills++; g.hud.hitmarker(true); } g.onKill(e, false, src === 'playerTank' ? 'tank' : src); }

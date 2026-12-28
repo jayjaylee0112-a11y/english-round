@@ -1,6 +1,6 @@
 {
- "name": "연천 전방 진지 - 플레이 테스트",
- "short_name": "전방 진지",
+ "name": "english-ground",
+ "short_name": "english-ground",
  "start_url": "./index.html",
  "display": "fullscreen",
  "orientation": "landscape",

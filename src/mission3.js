@@ -16,7 +16,7 @@ const CPS = [[0, 535, '국군 기지'], [0, 438, '국군 1선 참호'], [0, 330,
 const NK_CAP = 24, ROK_CAP = 22, SLEEP_FAR = 165, WAKE_NEAR = 145;
 
 // a factory core: a glowing crystal; behaves like a vehicle so bullets / rockets / shells / splash all hit it
-class Core {
+export class Core {
   constructor(game, f) {
     this.game = game; this.team = f.team; this.kind = 'core'; this.name = f.name + ' 코어'; this.active = true; this.dead = false;
     this.hp = this.maxHp = f.team === 'enemy' ? 420 : 600; this.pos = V3(f.x, f.z);
@@ -33,7 +33,7 @@ class Core {
   turretTop() { return this.center(); }
   damage(n, game, byPlayer = false) {
     if (this.dead) return; this.hp -= n; this.flash = 0.12; if (this.team === 'enemy') game.hud.vehicleHit(this);
-    if (this.hp <= 0) { this.hp = 0; this.dead = true; this.gem.visible = false; this.ring.visible = false; this.glow.material.color.set(0x553322);
+    if (this.hp <= 0) { this.hp = 0; this.dead = true; if (!game.mp && this.team === 'enemy') game.slowT = 1.6; this.gem.visible = false; this.ring.visible = false; this.glow.material.color.set(0x553322);
       for (let i = 0; i < 4; i++) setTimeout(() => game.fx.explosion(this.center().add(new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4))), i * 180);
       sfx.boom(this.pos.distanceTo(game.player.pos)); game.shake = Math.max(game.shake, 0.8); game.mission.onCoreDestroyed(this, byPlayer); }
   }
@@ -41,6 +41,8 @@ class Core {
     if (this.flash > 0) { this.flash -= dt; this.gem.material.emissiveIntensity = 4; } else this.gem.material.emissiveIntensity = 1.6; }
 }
 
+// a sleeping soldier leaves the scene graph: 65 bones x 100+ hidden soldiers is a lot of matrix walking on a school laptop
+export const nap = (e, g) => { e.sleep = true; e.root.visible = false; g.scene.remove(e.root); };
 export class Mission3 extends Mission2 {
   constructor(game) { super(game); this.capLabel = ''; this.ROUTE = ROUTE3; this.CPS = CPS; this.FACT = FACTORIES3; if (game.map === 3) this.loot = allLootSpots(); }
   buildFactory(f, small = false) { // hall with a doorway toward the route, the core inside
@@ -124,7 +126,7 @@ export class Mission3 extends Mission2 {
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: g.fx.glowTex, color: 0x777777, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); glow.scale.setScalar(3); glow.position.y = 2.7; grp.add(glow);
       g.scene.add(grp); return { grp, lamp, glow, name, x, z };
     });
-    this.cpIndex = -1; this.unlockCp(0, true);
+    this.cpIndex = -1; this.baseQ = []; this.unlockCp(0, true);
   }
 
   update(dt) {
@@ -132,6 +134,7 @@ export class Mission3 extends Mission2 {
     this.t += dt;
     this.updatePickups(dt);
     const seeFar = g.scene.fog ? g.scene.fog.far : 200;
+    const FP = g.mp && g.mp.isHost ? g.mp.focusPts() : [p.pos]; if ((this.farT = (this.farT || 0) - dt) <= 0) { this.farT = 0.5; for (const v of g.vehicles) v.far = v.kind !== 'core' && !v.driver && !FP.some(q => Math.hypot(q.x - v.pos.x, q.z - v.pos.z) < 260); }
     for (const v of g.vehicles) { v.update(dt, g); if (v.root && v.kind !== 'core') v.root.visible = v.pos.distanceTo(p.pos) < seeFar + 40; }
     this.updateRockets(dt);
     // factories keep producing
@@ -152,29 +155,31 @@ export class Mission3 extends Mission2 {
       for (const f of this.factories) f.core.root.visible = f.core.pos.distanceTo(p.pos) < 160;
       this.cpObjs.forEach((o, i) => { o.grp.visible = i === this.cpIndex + 1 || o.grp.position.distanceTo(p.pos) < 140; }); }
     // checkpoints
-    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < 12)) { this.unlockCp(i); break; } } }
+    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive && !p.inJet && !p.aboard ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < (this.cpR || 12))) { this.unlockCp(i); break; } } }
+    this.buildBases(FP);
     for (const o of this.cpObjs) o.glow.scale.setScalar(3 + Math.sin(this.t * 4) * 0.4);
     // NK soldiers that reach the ROK factory sabotage its core
-    for (const f of this.factories) { if (f.team !== 'ally' || f.core.dead) continue; const c = f.core;
+    for (const f of this.factories) { if (f.team !== 'ally' || f.core.dead || this.baseSafe) continue; const c = f.core;
       for (const e of g.enemies) if (!e.dead && !e.sleep && e.pos.distanceTo(c.pos) < 12) c.damage(5 * dt, g); }
     const nkTotal = this.factories.filter(f => f.team === 'enemy').length; const left = this.factories.filter(f => f.team === 'enemy' && !f.core.dead).length;
-    const txt = `남은 코어 ${left}/${nkTotal} · 아군 ${nRok} · 적 ${nNk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; }
+    this.status(left, nkTotal, nRok, nNk);
   }
+  status(left, total, rok, nk) { const txt = `남은 코어 ${left}/${total} · 아군 ${rok} · 적 ${nk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; this.g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; } }
   updateSleep(e, force) {
     const F = this.g.mp && this.g.mp.isHost ? this.g.mp.focusPts() : [this.g.player.pos]; let d = 1e9; for (const p of F) d = Math.min(d, Math.hypot(e.pos.x - p.x, e.pos.z - p.z));
-    if (!e.sleep && d > SLEEP_FAR) { e.sleep = true; e.root.visible = false; }
-    else if ((e.sleep || force) && d < WAKE_NEAR) { e.sleep = false; e.root.visible = true; e.pos.y = groundAt(e.pos.x, e.pos.z, e.pos.y); if (e.cfg.goal && !e.cfg.hold && !e.dead) e.setState('advance', this.g); }
-    else if (force && d >= WAKE_NEAR) { e.sleep = true; e.root.visible = false; }
+    if (!e.sleep && d > SLEEP_FAR) { nap(e, this.g); }
+    else if ((e.sleep || force) && d < WAKE_NEAR) { if (!force && d > 30 && e.rise && !e.dead) e.rise(1.4); e.sleep = false; e.root.visible = true; if (!e.root.parent) this.g.scene.add(e.root); e.pos.y = groundAt(e.pos.x, e.pos.z, e.pos.y); if (e.cfg.goal && !e.cfg.hold && !e.dead) e.setState('advance', this.g); }
+    else if (force && d >= WAKE_NEAR) { nap(e, this.g); }
   }
   sleepStep(e, dt) { // cheap march along the route while out of sight
-    if (e.dead) return; const goal = e.cfg.goal; if (!goal || e.cfg.hold) return;
+    if (e.dead || e.held) return; const goal = e.cfg.goal; if (!goal || e.cfg.hold) return;
     const dx = goal.x - e.pos.x, dz = goal.z - e.pos.z, d = Math.hypot(dx, dz); const s = (e.cfg.runSpeed || 4) * 0.85 * dt;
     if (d < 2) { if (!e.nextRoute()) { e.cfg.goal = null; if (e.cfg.holdOnArrive) e.cfg.hold = true; } return; }
     e.pos.x += dx / d * s; e.pos.z += dz / d * s; e.pos.y = groundAt(e.pos.x, e.pos.z, e.pos.y); e.yaw = Math.atan2(dx, dz); e.root.position.copy(e.pos);
   }
   abstractCombat() { // sleeping soldiers that meet fight it out with dice
     const g = this.g; const nk = g.enemies.filter(e => !e.dead), rok = g.allies.filter(a => !a.dead);
-    for (const e of nk) { if (!e.sleep) continue; for (const a of rok) { if (!a.sleep && !e.sleep) continue; if (Math.abs(a.pos.x - e.pos.x) > 30 || Math.abs(a.pos.z - e.pos.z) > 30) continue;
+    for (const e of nk) { if (!e.sleep || e.held) continue; for (const a of rok) { if (!a.sleep && !e.sleep) continue; if (Math.abs(a.pos.x - e.pos.x) > 30 || Math.abs(a.pos.z - e.pos.z) > 30) continue;
       if (Math.random() < 0.16) { (Math.random() < (this.rokLose ?? 0.55) ? a : e).damage(999, a.pos, g); } break; } }
   }
   onCoreDestroyed(core, byPlayer) {
@@ -186,9 +191,9 @@ export class Mission3 extends Mission2 {
       // ROK troops that were heading here retarget the next factory
       const tgt = this.targetFactory();
       if (tgt) { for (const a of g.allies) if (!a.dead && a.cfg.route) { const r = this.routeFrom(Math.max(tgt.ri, Math.min(this.ROUTE.length - 1, this.nearestRi(a.pos))), -1, tgt.ri, this.spread || 20); a.cfg.route = r; a.cfg.ri = 0; a.cfg.goal = r[0]; a.cfg.hold = false; } }
-      else if (left === 0) { this.done = true; this.won = true; setTimeout(() => g.end(true), 2500); }
+      else if (left === 0) { this.done = true; this.won = true; g.later(() => g.end(true), 2500); }
     } else if (f && f.small) { g.hud.banner(`${f.name} 파괴됨!`, '이곳에서는 더 이상 국군이 나오지 않는다'); }
-    else { g.hud.banner('국군 기지 코어 파괴됨', '기지가 함락되었다…'); this.done = true; setTimeout(() => g.end(false), 2500); }
+    else { g.hud.banner('국군 기지 코어 파괴됨', '기지가 함락되었다…'); this.done = true; g.later(() => g.end(false), 2500); }
   }
   nearestRi(pos) { let bi = 0, bd = 1e9; this.ROUTE.forEach(([x, z], i) => { const d = Math.hypot(pos.x - x, pos.z - z); if (d < bd) { bd = d; bi = i; } }); return bi; }
 
@@ -202,10 +207,14 @@ export class Mission3 extends Mission2 {
     if (i <= this.cpIndex) return; this.cpIndex = i; const c = this.cpObjs[i]; const y = heightAt(c.x, c.z);
     this.cp = { pos: new THREE.Vector3(c.x, y, c.z), y, yaw: 0, phase: 0 };
     this.cpObjs.forEach((o, k) => { const col = k === i ? 0x40ff60 : k < i ? 0x2f7a3a : 0x777777; o.lamp.material.color.set(col); o.glow.material.color.set(col); o.glow.material.opacity = k === i ? 0.9 : 0.5; });
-    if (!silent) { this.g.hud.toast(`체크포인트 확보: ${c.name} (${i + 1}/${this.CPS.length}) — 국군 전진기지 건설`); sfx.objective(); }
-    if (i > 0 && !c.base) { // a forward ROK factory right behind the checkpoint: reinforcements now come from here
-      const fz = c.z + 10, fx = c.x; const f = this.buildFactory({ team: 'ally', x: fx, z: fz, name: `국군 전진기지 (${c.name})`, ri: this.nearestRi(new THREE.Vector3(fx, 0, fz)) }, true);
-      f.small = true; f.timer = 1.5; this.factories.push(f); this.g.vehicles.push(f.core); c.base = f; if (this.onNewFactory) this.onNewFactory(f); if (this.g.chunks) this.g.chunks.dirty = true; }
+    if (!silent) { this.g.hud.toast(`체크포인트 확보: ${c.name} (${i + 1}/${this.CPS.length})${this.noBases ? '' : ' — 국군 전진기지 건설'}`); sfx.objective(); }
+    if (i > 0 && !c.base && !this.noBases && !(this.noBaseAt || []).includes(i)) { c.base = true; this.baseQ.push(c); }
+  }
+  // a forward ROK factory right behind each checkpoint. It is only put up once nobody stands there (it used to appear around the player)
+  buildBases(pts) {
+    const c = this.baseQ[0]; if (!c) return; const fz = c.z + 10, fx = c.x; if (pts.some(p => Math.hypot(p.x - fx, p.z - fz) < 13)) return; this.baseQ.shift();
+    const f = this.buildFactory({ team: 'ally', x: fx, z: fz, name: `국군 전진기지 (${c.name})`, ri: this.nearestRi(new THREE.Vector3(fx, 0, fz)) }, true);
+    f.small = true; f.timer = 1.5; this.factories.push(f); this.g.vehicles.push(f.core); c.base = f; if (this.onNewFactory) this.onNewFactory(f); if (this.g.chunks) this.g.chunks.dirty = true;
   }
   respawn() { // back to the ROK base
     const g = this.g, p = g.player; if (p.inVehicle) p.exitVehicle(false);

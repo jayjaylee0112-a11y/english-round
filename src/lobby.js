@@ -1,5 +1,5 @@
 // Multiplayer lobby: make a room (host = spectator) or join with a 4-digit code, see who's in, pick squads, start.
-import { makeNet, createRoom, joinRoom, MAX_PLAYERS } from './net.js';
+import { makeNet, createRoom, joinRoom, MAX_PLAYERS, cleanName } from './net.js';
 import { makeLobbyBg } from './lobbybg.js';
 
 const css = `
@@ -12,11 +12,12 @@ const css = `
 #lbStory.on{animation:lbfade 6.5s ease-in-out both} @keyframes lbfade{0%{opacity:0;transform:translateY(8px)}14%{opacity:1;transform:none}82%{opacity:1}100%{opacity:0}}
 #lbWrap{position:relative;z-index:2;margin:4vh 3vw 0 0}
 #lbMute{position:absolute;left:18px;bottom:16px;z-index:3;background:rgba(0,0,0,.45)!important;font-size:14px!important;padding:8px 14px!important}
-#lobby .lc{width:min(480px,92vw);max-height:62vh;overflow:auto;background:rgba(12,10,14,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,200,150,.18);border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.55)}
+#lobby .lc{width:min(480px,92vw);max-height:88vh;box-sizing:border-box;overflow:auto;background:rgba(12,10,14,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,200,150,.18);border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.55)}
 #lobby .tag{display:inline-flex;align-items:center;gap:6px;margin:3px;padding:5px 12px 5px 9px;border-radius:14px 6px 6px 14px;background:linear-gradient(#c9ccd1,#8d939b);color:#1b1d21;font:800 13px ui-monospace,monospace;box-shadow:inset 0 1px 0 #fff8,0 2px 4px #0008}
 #lobby .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:#2a2d33}
-#lobby .tag small{color:#3a4048!important;font-weight:700;cursor:pointer;margin-left:4px}
+#lobby .tag small{font-size:16px;padding:0 3px;color:#3a4048!important;font-weight:700;cursor:pointer;margin-left:4px}
 #lobby .tag.me{background:linear-gradient(#f3d58a,#b88a2e)}
+#lobby .bar{position:sticky;bottom:-22px;background:#0c0a0ee0;padding:10px 0;margin:8px 0 0}
 #lobby h2{margin:0 0 4px;font-size:28px} #lobby .muted{color:#9aa8b8;font-size:14px;margin-bottom:16px}
 #lobby input{font:700 18px inherit;padding:11px 14px;border-radius:8px;border:1px solid #3a4a5e;background:#0b1118;color:#fff;width:220px}
 #lobby .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0}
@@ -37,19 +38,21 @@ export function setupLobby(game) {
   const muteBtn = el.querySelector('#lbMute'); const muteTxt = () => { muteBtn.textContent = bg.muted ? '🔇 소리 켜기' : '🔊 소리 끄기'; }; muteTxt(); muteBtn.onclick = () => { bg.toggleSound(); muteTxt(); };
   const show = html => { wrap.innerHTML = `<div class="lc">${html}</div>`; if (el.classList.contains('hidden')) { el.classList.remove('hidden'); bg.start(); } };
   const close = () => { el.classList.add('hidden'); bg.stop(); };
-  const q = s => el.querySelector(s);
+  const q = s => el.querySelector(s), saved = () => { try { return localStorage.getItem('mpName') || ''; } catch (e) { return ''; } };
 
   function home(err = '') {
-    show(`<h2>Operation: Homecoming</h2><div class="muted">서울 탈환 작전 · 분대당 11명<br>호스트(지휘관)는 방을 만들고 전투를 지켜봐요. 대원들은 방 번호로 합류해요.</div>
-      <div class="row"><input id="lbName" maxlength="12" placeholder="이름" value="${localStorage.getItem('mpName') || ''}"></div>
+    show(`<h2>Operation: Homecoming</h2><div class="muted">${game.map === 5 ? '캠프 페이지 탈출' : game.map === 6 ? '인천 탈환 작전' : '서울 탈환 작전'} · 분대당 13명<br>호스트(지휘관)는 방을 만들고 전투를 지켜봐요. 대원들은 방 번호로 합류해요.</div>
+      <div class="row"><input id="lbName" maxlength="12" placeholder="이름" value="${esc(saved())}"></div>
       <div class="row"><button id="lbCreate">방 만들기 (호스트 · 관전)</button></div>
       <div class="row"><input id="lbCode" maxlength="4" inputmode="numeric" placeholder="방 번호 4자리"><button class="blue" id="lbJoin">참가하기</button></div>
       <div class="err" id="lbErr">${err}</div><div class="row"><button class="ghost" id="lbBack">← 메뉴로</button></div>`);
     q('#lbBack').onclick = close; bg.setSquad(myName ? [{ n: myName, me: true }] : []);
-    const name = () => { const n = q('#lbName').value.trim(); if (!n) { q('#lbErr').textContent = '이름을 먼저 써줘'; return null; } localStorage.setItem('mpName', n); myName = n; return n; };
-    q('#lbCreate').onclick = async () => { const n = name(); if (!n) return; busy(); try { net = net || makeNet(); room = await createRoom(net, n); role = 'host'; inRoom(); } catch (e) { home('방 만들기 실패: ' + (e.message || e)); } };
-    q('#lbJoin').onclick = async () => { const n = name(); if (!n) return; const code = q('#lbCode').value.trim(); if (!/^\d{4}$/.test(code)) { q('#lbErr').textContent = '방 번호는 숫자 4자리'; return; } busy(); try { net = net || makeNet(); room = await joinRoom(net, code, n); role = 'client'; inRoom(); } catch (e) { home((e.message || e) + ''); } };
+    const name = () => { const raw = q('#lbName').value.trim(), n = raw && cleanName(raw); if (!n) { q('#lbErr').textContent = '이름을 먼저 써줘'; return null; } try { localStorage.setItem('mpName', n); } catch (e) {} myName = n; return n; };
+    q('#lbCreate').onclick = async () => { const n = name(); if (!n) return; busy(); try { net = net || makeNet(); room = await createRoom(net, n, game.map); role = 'host'; inRoom(); } catch (e) { home('방 만들기 실패: ' + (e.message || e)); } };
+    q('#lbJoin').onclick = async () => { const n = name(); if (!n) return; const code = q('#lbCode').value.trim(); if (!/^\d{4}$/.test(code)) { q('#lbErr').textContent = '방 번호는 숫자 4자리'; return; } busy(); try { net = net || makeNet(); room = await joinRoom(net, code, n, game.map); role = 'client'; inRoom(); } catch (e) { if (e.map) { goMap(e.map, code); return; } home((e.message || e) + ''); } };
   }
+  // the room plays another map: load that map and join by itself
+  function goMap(map, code) { const u = new URLSearchParams(location.search); u.set('map', map); u.set('join', code); location.search = u.toString(); }
   const busy = () => { const e = q('#lbErr'); if (e) e.textContent = '연결 중…'; };
 
   function inRoom() {
@@ -59,9 +62,9 @@ export function setupLobby(game) {
       const li = ([id, p]) => `<span class="tag${id === room.id ? ' me' : ''}">${p.cole ? '★ Cole 대위 · ' : ''}${esc(p.n)}${role === 'host' ? `<small data-cole="${id}" title="Cole 대위로 정하기">★</small><small data-id="${id}" title="분대 바꾸기">⇄</small>` : ''}</span>`;
       bg.setSquad(ps.map(([id, p]) => ({ n: p.n, me: id === room.id })));
       show(`<h2>${role === 'host' ? '지휘관 — 관전 & 운영' : '집결지'}</h2><div class="muted">${role === 'host' ? '대원들에게 이 번호를 알려줘' : '작전 번호'}</div><div class="code">${room.code}</div>
-        <div class="muted">${ps.length}명 합류 · ${role === 'host' ? '★ 를 눌러 Cole 대위를 정하고, 모두 모이면 작전 시작' : '지휘관의 명령을 기다리는 중…'}${ps.some(([, p]) => p.cole) ? '' : (role === 'host' ? '' : '')}</div>
-        <div class="sq"><div class="sqb"><h4>1분대 · 서울 탈환 — ${s1.length}/11</h4>${s1.map(li).join('')}</div><div class="sqb"><h4>2분대 · 인천 탈환 — ${s2.length}/11</h4>${s2.map(li).join('')}<div class="muted" style="margin:6px 0 0">인천 맵 준비 중 — 지금은 2분대도 서울에서 함께 싸워요</div></div></div>
-        <div class="row">${role === 'host' ? `<button id="lbStart" ${ps.length ? '' : 'disabled'}>작전 시작 ▶</button>` : ''}<button class="ghost" id="lbLeave">나가기</button></div><div class="err" id="lbErr"></div>`);
+        <div class="muted">${ps.length}명 합류 · ${role === 'host' ? '★ 를 눌러 Cole 대위를 정하고, 모두 모이면 작전 시작' : '지휘관의 명령을 기다리는 중…'}</div>
+        <div class="sq"><div class="sqb"><h4>1분대${game.map === 5 ? '' : game.map === 6 ? ' · 인천' : ' · 서울'} — ${s1.length}/13</h4>${s1.map(li).join('')}</div><div class="sqb"><h4>2분대${game.map === 5 ? '' : game.map === 6 ? ' · 인천' : ' · 서울'} — ${s2.length}/13</h4>${s2.map(li).join('')}<div class="muted" style="margin:6px 0 0">${game.map === 5 ? '캠프 페이지는 두 분대가 함께 탈출해요' : game.map === 6 ? '4명은 헬기 옆에 서면 고속도로로 가요 (ASSAULT 3)' : '서울팀과 인천팀은 방을 따로 만들어요'}</div></div></div>
+        <div class="row bar">${role === 'host' ? `<button id="lbStart" ${ps.length ? '' : 'disabled'}>작전 시작 ▶</button>` : ''}<button class="ghost" id="lbLeave">나가기</button></div><div class="err" id="lbErr"></div>`);
       q('#lbLeave').onclick = () => { net.remove(role === 'host' ? B : `${B}/players/${room.id}`).finally(() => location.reload()); };
       if (role === 'host') { q('#lbStart').onclick = () => { net.set(`${B}/state`, 'play').then(() => go()); };
         el.querySelectorAll('small[data-id]').forEach(s => s.onclick = () => { const id = s.dataset.id; net.set(`${B}/players/${id}/team`, players[id].team === 2 ? 1 : 2); });
@@ -73,6 +76,7 @@ export function setupLobby(game) {
   }
   let started = false;
   function go() { if (started) return; started = true; close(); game.startMP({ net, role, code: room.code, id: room.id, name: myName, team: (players[room.id] || {}).team || 1, cole: !!(players[room.id] || {}).cole }); }
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  return { open: () => home() };
+  function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+  const auto = new URLSearchParams(location.search).get('join');
+  return { open: () => home(), autoJoin: () => { if (!/^\d{4}$/.test(auto || '')) return; home(); q('#lbCode').value = auto; if (q('#lbName').value) q('#lbJoin').click(); } };
 }

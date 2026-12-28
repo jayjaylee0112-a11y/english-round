@@ -4,8 +4,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonRamp } from './assets.js';
 import { mergeColored, propMat } from './world3.js';
-import { rectPoly } from './world.js';
-import { FACT4, CPS4 } from './route4.js';
+import { rectPoly, pointInPoly } from './world.js';
+import { FACT4, CPS4, ROUTE4 } from './route4.js';
+import { SHOP, SignSoup, shopRow, dressSpot, box as sbox } from './shops.js';
+import { roofDress4 } from './deco45.js';
+import { roadDetail, facade, car, carColor } from './street.js';
 import { RUIN, TSoup, ruinWalls, ruinKit, kitFits, wallHeight, TINTS } from './ruins.js';
 
 export const SEOUL = { d: null, raster: null };
@@ -71,13 +74,13 @@ function exactH(x, z) {
   return h;
 }
 // ---------- colours ----------
-const GROUND = [0x6a6a6e, 0x5a7a42, 0x3d5c32, 0x6a8a48, 0x9c968a, 0x355878].map(c => new THREE.Color(c));
+const GROUND = [0x6a6a6e, 0x5a7a42, 0x3d5c32, 0x6a8a48, 0x9c968a, 0x57503f].map(c => new THREE.Color(c));   // last one: ponds are drained mud — you can walk there, so they must not look like water
 const WALL = [[0xb9ad99, 0xc8b8a0, 0xa89c8a], [0xd8d4cc, 0xcfc9be, 0xe2ddd2], [0x8c96a0, 0x9aa4ad, 0x7d8a96], [0xc2a58a, 0xb59880, 0xcdb39a], [0xbfb6a8, 0xa9a196, 0xd0c8ba], [0xb07a64, 0xa86e58, 0xc08a70], [0x6e6a64, 0x5e5a55, 0x7a756e], [0xaaa49a, 0x9c968c, 0xb8b2a6, 0x8f8a82, 0xc4bdb0]];
 const tc = new THREE.Color();
 export function groundColor(x, z, h) { const k = kindAt(x, z); tc.copy(GROUND[k] || GROUND[0]); if (k === 0) tc.offsetHSL(0, 0, (vnoise(x * 0.15, z * 0.15) - 0.5) * 0.05); if (h > 60 && k === 0) tc.lerp(GROUND[2], 0.5); return tc; }
 
 // ---------- terrain grid ----------
-const groundMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp });
+export const groundMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp });
 export const HOLES = { open: [], quiet: [] };  // open: cells cut out of the ground (stairwell); quiet: no chunk skirts / sunk mesh (underground rooms)
 const inR = (r, x, z, e = 0.01) => x > r[0] - e && x < r[1] + e && z > r[2] - e && z < r[3] + e;
 const overlapR = (r, x0, x1, z0, z1) => x1 > r[0] && x0 < r[1] && z1 > r[2] && z0 < r[3];
@@ -140,7 +143,7 @@ function bucket() {
     for (const kk of [k - 1, k + 1]) if (kk >= 0 && kk < n) { const dx = r.P[kk * 2] - r.P[k * 2], dz = r.P[kk * 2 + 1] - r.P[k * 2 + 1], l = Math.hypot(dx, dz); if (l > 4) nd.dirs.push([dx / l, dz / l, r.w]); } } });
   SEOUL.xByChunk = new Map(); for (const nd of nodes.values()) if (nd.roads.size >= 2 && nd.dirs.length >= 3 && Math.max(...nd.dirs.map(d => d[2])) >= 9) { const [i, j] = chunkOf(nd.x, nd.z); put(SEOUL.xByChunk, i + ',' + j, nd); }
 }
-const roadCol = new THREE.Color(0x46474c), railCol = new THREE.Color(0x5a4e40), lineCol = new THREE.Color(0xb8b29a);
+const roadCol = new THREE.Color(0x46474c), railCol = new THREE.Color(0x4a4947), lineCol = new THREE.Color(0xb8b29a);
 // three tree kinds: Korean red pine (Namsan), round broadleaf (parks), and burnt bare trees (war damage)
 const jitter = (g, a, seed) => { const p = g.attributes.position; let s = seed; for (let i = 0; i < p.count; i++) { s = (s * 16807) % 2147483647; const r = s / 2147483647 - 0.5; p.setXYZ(i, p.getX(i) * (1 + r * a), p.getY(i) + r * a * 0.6, p.getZ(i) * (1 - r * a)); } g.computeVertexNormals(); return g; };
 const TREES = (() => {
@@ -194,49 +197,105 @@ export function chunkBoxes(i, j, skip) { // building colliders only (no meshes)
     bx.poly = b.P; out.push(bx); }
   return out;
 }
+// distance from a point to the walking route (shops only where somebody walks past)
+const nearRoute = (x, z, max) => { for (let k = 0; k < ROUTE4.length - 1; k++) { const [ax, az] = ROUTE4[k], [bx, bz] = ROUTE4[k + 1], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < max) return true; } return false; };
+const inPolyP = (P, x, z) => { let ins = false; for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) if ((P[i + 1] > z) !== (P[j + 1] > z) && x < (P[j] - P[i]) * (z - P[i + 1]) / (P[j + 1] - P[i + 1]) + P[i]) ins = !ins; return ins; };
+const rectBox = (x, z, hw, hd, ux, uz, y0, y1) => { const bx = new THREE.Box3(), hx = Math.abs(ux) * hw + Math.abs(uz) * hd, hz = Math.abs(uz) * hw + Math.abs(ux) * hd; bx.min.set(x - hx, y0, z - hz); bx.max.set(x + hx, y1, z + hz); bx.poly = rectPoly(x, z, hd, hw, Math.atan2(ux, uz)); return bx; };
+// everything standing along the route, worked out once: [x, z, along-x, along-z, kind]
+let SPOTS = null;
+export const blockedAt = (x, z, r) => { const [ci, cj] = chunkOf(x, z); for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const b of SEOUL.bByChunk.get(i + ',' + j) || []) { if (Math.abs(b.cx - x) > 70 || Math.abs(b.cz - z) > 70) continue; for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (inPolyP(b.P, x + dx, z + dz)) return true; } return false; };
+function routeSpots() {
+  SPOTS = new Map(); const R = rng(4242); let acc = 0, side = 1;
+  for (let k = ROUTE4.length - 1; k > 0; k--) { const [ax, az] = ROUTE4[k], [bx, bz] = ROUTE4[k - 1], L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+    for (let t = 0; t < L; t += 3) { acc += 3; const x = ax + ux * t, z = az + uz * t; const market = z < -1690 && z > -1850, forest = kindAt(x, z) === 2; if (acc < (market ? 7 : forest ? 60 : 15)) continue;
+      if (CPS4.some(c => Math.hypot(c[0] - x, c[1] - z) < 14) || FACT4.some(f => Math.hypot(f.x - x, f.z - z) < 22) || HOLES.open.some(r => x > r[0] - 14 && x < r[1] + 14 && z > r[2] - 14 && z < r[3] + 14)) continue; acc = 0; side = -side;
+      const roll = R(), kind = market ? 'stall' : forest ? 'bags' : roll < 0.24 ? 'stall' : roll < 0.36 ? 'bus' : roll < 0.55 ? 'bags' : roll < 0.68 ? 'jersey' : roll < 0.92 ? 'car' : 'banner'; const o = kind === 'banner' ? 0 : (market ? 5 : 5 + R() * 4) * side, px = x + uz * o, pz = z - ux * o;
+      if (blockedAt(px, pz, kind === 'banner' ? 5 : 2.6)) continue; const s = o > 0 ? -1 : 1; const [i, j] = chunkOf(px, pz), key = i + ',' + j; if (!SPOTS.has(key)) SPOTS.set(key, []); SPOTS.get(key).push([px, pz, kind === 'car' || kind === 'banner' ? ux : ux * s, kind === 'car' || kind === 'banner' ? uz : uz * s, kind]); } }
+}
+export function busySpot(x, z, r = 5.5) { if (!SPOTS) routeSpots(); for (const l of SPOTS.values()) for (const q of l) if (Math.hypot(q[0] - x, q[1] - z) < r) return true; return false; }
+// where civilians lie along the walked parts of the route: [x, z, yaw, kind, inside the station?]
+// spots on the edge of low flat roofs that look down on the route: [x, z, roof height, facing]
+export function roofSpots(skip) {
+  const out = []; let k = 0;
+  for (let i = ROUTE4.length - 1; i > 0; i--) { const [ax, az] = ROUTE4[i], [bx, bz] = ROUTE4[i - 1]; if ((az < -725 && az > -1270) || (az < -1330 && az > -1700)) continue; const L = Math.hypot(bx - ax, bz - az) || 1;
+    for (let t = 0; t < L; t += 14) { const px = ax + (bx - ax) * t / L, pz = az + (bz - az) * t / L; let best = null, bd = 46;
+      for (const b of SEOUL.buildings) { const d = Math.hypot(b.cx - px, b.cz - pz); if (d > bd || d < 9 || b.h > 15 || b.h < 4 || b.used || skip(b.cx, b.cz) || isKit(b)) continue; const h = RUIN.ready ? wallHeight(b.h) : b.h; if (h < 3.5 || h > 13) continue; bd = d; best = { b, h }; }
+      if (!best) continue; const { b, h } = best; let e = null, ed = 1e9, n = b.P.length / 2; for (let q = 0; q < n; q++) { const j = (q + 1) % n, mx = (b.P[q * 2] + b.P[j * 2]) / 2, mz = (b.P[q * 2 + 1] + b.P[j * 2 + 1]) / 2, d = Math.hypot(mx - px, mz - pz); if (d < ed) { ed = d; e = [mx, mz]; } }
+      const cx = b.cx - e[0], cz = b.cz - e[1], cl = Math.hypot(cx, cz); if (cl < 2) continue; const x = e[0] + cx / cl * 1.1, z = e[1] + cz / cl * 1.1; if (!pointInPoly(b.P, x, z)) continue; b.used = true;
+      let base = 1e9; for (let q = 0; q < b.P.length; q += 2) base = Math.min(base, height4(b.P[q], b.P[q + 1])); out.push({ x, z, y: base + h, yaw: Math.atan2(px - x, pz - z), k: k++ }); } }
+  for (const b of SEOUL.buildings) delete b.used; return out;
+}
+export function civSpots() {
+  const R = rng(777), K = ['shopper', 'office', 'elder', 'rider', 'cook', 'traveler'], out = []; let k = 0, acc = 30, side = 1; if (!SPOTS) routeSpots(); const busy = [...SPOTS.values()].flat();
+  const free = (x, z) => !blockedAt(x, z, 1.6) && !busy.some(q => Math.hypot(q[0] - x, q[1] - z) < 4) && !HOLES.open.some(r => x > r[0] - 3 && x < r[1] + 3 && z > r[2] - 3 && z < r[3] + 3);
+  for (let i = ROUTE4.length - 1; i > 0; i--) { const [ax, az] = ROUTE4[i], [bx, bz] = ROUTE4[i - 1], L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L; if ((az < -725 && az > -1270) || (az < -1330 && az > -2030) || (az < -1290 && bx < 480)) continue;
+    for (let t = 0; t < L; t += 4) { acc += 4; if (acc < 74) continue; const o = side * (2.6 + R() * 3.4), x = ax + ux * t + uz * o, z = az + uz * t - ux * o; if (!free(x, z)) continue; acc = R() * 14; side = -side; out.push([x, z, R() * 6.283, K[k++ % 6]]);
+      if (R() < 0.4) { const x2 = x + (R() - 0.5) * 2 + ux * 2.4, z2 = z + (R() - 0.5) * 2 + uz * 2.4; if (free(x2, z2)) out.push([x2, z2, R() * 6.283, K[k++ % 6]]); } } }   // sometimes two people together
+  for (const q of [[-428, -2207, 1.2, 'elder'], [-426, -2209.2, 1.6, 'shopper'], [-394, -2210, 4.0, 'office'], [-478, -2209, 2.2, 'traveler'], [-501, -2199, 0.4, 'cook']]) out.push([...q, true]);   // people who had fled into the subway
+  return out;
+}
+const base4 = b => { let y = 1e9; for (let k = 0; k < b.P.length; k += 2) y = Math.min(y, height4(b.P[k], b.P[k + 1])); return y; };
+function shopFronts(S, G, b, o, zs, wallH, others, boxes, budget, low) {
+  const P = o ? (() => { const hz = 6.83 * zs + 0.05, hl = o.l / 2, c = Math.cos(o.ang), s = Math.sin(o.ang); return [[-hl, -hz], [hl, -hz], [hl, hz], [-hl, hz]].flatMap(([a, q]) => [o.cx + a * c - q * s, o.cz + a * s + q * c]); })() : b.P;
+  const n = P.length / 2; let A = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += P[i * 2] * P[j * 2 + 1] - P[j * 2] * P[i * 2 + 1]; }
+  const R = rng(Math.abs(Math.round(b.cx * 31) + Math.round(b.cz * 17)) + 5), rect = rectBox;
+  for (let i = 0; i < n && budget.n > 0; i++) { const j = (i + 1) % n; let ax = P[i * 2], az = P[i * 2 + 1], bx = P[j * 2], bz = P[j * 2 + 1]; const L = Math.hypot(bx - ax, bz - az); if (L < 5) continue;
+    // walk the edge so that the outside is on the (uz, -ux) side
+    let ux = (bx - ax) / L, uz = (bz - az) / L; if (A < 0) { ux = -ux; uz = -uz; ax = bx; az = bz; } const nx = uz, nz = -ux; const mx = ax + ux * L / 2, mz = az + uz * L / 2;
+    if (!nearRoute(mx, mz, 34 + L * 0.3)) continue; if (others.some(q => q !== b && Math.abs(q.cx - mx) < 60 && Math.abs(q.cz - mz) < 60 && inPolyP(q.P, mx + nx * 3.4, mz + nz * 3.4))) continue;   // a wall right in front: nobody would see it
+    shopRow(S, G, ax, az, ux, uz, L, wallH, R, height4, boxes, rect, true); budget.n -= L; if (budget.w > 0 && L < 46) facade(S, ax, base4(b), az, ux, uz, L, low, R, budget); }
+}
 export function buildChunk4(i, j, skip) {
-  const key = i + ',' + j; const S = new Soup(), T = new TSoup(); const boxes = []; const props = [];
+  const key = i + ',' + j; const S = new Soup(), T = new TSoup(); const boxes = []; const props = []; const G = SHOP.ready ? new SignSoup() : null, budget = { n: 420, w: 380 }, around = SEOUL.bByChunk.get(key) || [];
   const R = rng(i * 7919 + j * 104729 + 3);
-  for (const b of SEOUL.bByChunk.get(key) || []) {
-    if (skip && skip(b)) continue;
+  for (const b of around) {
+    if (skip && skip(b)) continue; let kitO = null, kitZ = 1;
     let base = 1e9; for (let k = 0; k < b.P.length; k += 2) base = Math.min(base, height4(b.P[k], b.P[k + 1]));
     let top = base + b.h, topMax = top; const pal = WALL[b.t] || WALL[7]; const col = pal[Math.floor(hash(i * 31 + b.P.length, j + Math.round(b.cx)) * pal.length)];
     if (!RUIN.ready) extrude(S, b.P, base - 1.5, top, col, b.h > 25 ? 0x5a5e66 : 0x6f6a62, b.h > 7, Math.round(b.cx * 7 + b.cz));
     else { const pl = plan(b), Rb = pl.R;
       if (pl.o) { const o = pl.o; const slab = (x0, x1, y, zs, intact) => intact ? obox(S, o, x0 - 0.05, x1 + 0.05, 6.83 * zs + 0.05, base + y - 0.45, base + y + 0.15, cRoof4) : obox(S, o, x0 + 0.2, x1 - 0.2, 6.6 * zs, base + y - 0.35, base + y, cSlab);
-        const r = ruinKit(T, o, base, b.h, Rb, pl.tintHex, slab); top = base + r.top; topMax = base + r.maxTop;
+        const r = ruinKit(T, o, base, b.h, Rb, pl.tintHex, slab); top = base + r.top; topMax = base + r.maxTop; kitO = o; kitZ = r.zs;
         // dark core inside the shell fills the gaps between tiles; left open where the middle collapsed
         let xs = -o.l / 2 + 0.6; const hz = 6.83 * r.zs - 0.9; for (const [g0, g1] of r.gaps) { if (g0 > xs) obox(S, o, xs, g0, hz, base - 0.5, top - 0.6, cCore); obox(S, o, g0, g1, hz * 0.8, base - 0.5, base + 1.2, cRub[2]); xs = g1; }
         obox(S, o, xs, o.l / 2 - 0.6, hz, base - 0.5, top - 0.6, cCore);
         for (const [g0, g1] of r.gaps) for (let k = 0; k < 3; k++) { const X = g0 + (g1 - g0) * (0.2 + 0.3 * k), Z = (Rb() - 0.3) * 8; rubble(S, o.cx + X * Math.cos(o.ang) - Z * Math.sin(o.ang), o.cz + X * Math.sin(o.ang) + Z * Math.cos(o.ang), 3 + Rb() * 3, Rb); }
-      } else { top = topMax = base + ruinWalls(T, b.P, base, b.h, Rb, pl.burn, pl.tintHex); extrude(S, b.P, base, top, null, b.h > 25 ? 0x5a5e66 : 0x6f6a62, false, 1); }
+      } else { top = topMax = base + ruinWalls(T, b.P, base, b.h, Rb, pl.burn, pl.tintHex); const low = b.h <= 16 && top - base < 14, Rr = rng(Math.abs(Math.round(b.cx * 13 + b.cz * 7)) + 3); extrude(S, b.P, base, top, null, b.h > 25 ? 0x5a5e66 : low ? [0x3c8a62, 0x3c8a62, 0x4a9a74, 0x6f6a62, 0x7a5a4a][(Rr() * 5) | 0] : 0x6f6a62, false, 1); if (low && nearRoute(b.cx, b.cz, 75) && pointInPoly(b.P, b.cx, b.cz)) roofDress4(S, sbox, b.P, b.cx, b.cz, top, Rr, pointInPoly); }
       // rubble spilled at the foot of some walls
       if (Rb() < 0.45) { const n = b.P.length / 2; for (let k = 0, m = 1 + Math.floor(Rb() * 3); k < m; k++) { const e = Math.floor(Rb() * n), e2 = (e + 1) % n; const t = 0.2 + Rb() * 0.6;
         const ax = b.P[e * 2], az = b.P[e * 2 + 1], bx2 = b.P[e2 * 2], bz2 = b.P[e2 * 2 + 1], L = Math.hypot(bx2 - ax, bz2 - az) || 1; const nx = (bz2 - az) / L, nz = -(bx2 - ax) / L; const sgn = ((b.cx - ax) * nx + (b.cz - az) * nz) > 0 ? -1 : 1;
         const r = 1.2 + Rb() * 2.2; rubble(S, ax + (bx2 - ax) * t + nx * sgn * r * 0.7, az + (bz2 - az) * t + nz * sgn * r * 0.7, r, Rb); } } }
     const bx = new THREE.Box3(); bx.min.set(1e9, base - 1.5, 1e9); bx.max.set(-1e9, topMax, -1e9); for (let k = 0; k < b.P.length; k += 2) { bx.min.x = Math.min(bx.min.x, b.P[k]); bx.max.x = Math.max(bx.max.x, b.P[k]); bx.min.z = Math.min(bx.min.z, b.P[k + 1]); bx.max.z = Math.max(bx.max.z, b.P[k + 1]); }
     bx.poly = b.P; boxes.push(bx);
+    if (G && budget.n > 0) shopFronts(S, G, b, kitO, kitZ, topMax - base, around, boxes, budget, top - base);
   }
+  if (G) { if (!SPOTS) routeSpots(); const Rs = rng(i * 31 + j * 977 + 11); for (const [x, z, ux, uz, kind] of SPOTS.get(key) || []) dressSpot(kind, S, G, x, height4(x, z), z, ux, uz, Rs, boxes, rectBox); }
   // roads as ribbons draped on the terrain
-  const up = new THREE.Vector3(0, 1, 0);
+  const up = new THREE.Vector3(0, 1, 0), near = []; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) near.push(...(SEOUL.rByChunk.get(a + ',' + b) || []));
+  // free of crossing roads (and, for the pavement, of houses, holes in the ground and things standing there)?
+  const clear = (x, z, ux, uz, walk) => { for (const [w, ax, az, bx, bz] of near) { const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (w < 5 || l < 0.2 || Math.abs(dx * uz - dz * ux) / l < 0.32) continue; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (l * l))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < w / 2 + (walk ? 1.6 : 0.6)) return false; } return !walk || !(blockedAt(x, z, 0.9) || HOLES.open.some(r => x > r[0] - 4 && x < r[1] + 4 && z > r[2] - 4 && z < r[3] + 4)); };
   for (const [w, ax, az, bx2, bz] of SEOUL.rByChunk.get(key) || []) {
-    const L = Math.hypot(bx2 - ax, bz - az); if (L < 0.2) continue; const hw = Math.abs(w) / 2, nx = -(bz - az) / L * hw, nz = (bx2 - ax) / L * hw; const steps = Math.max(1, Math.ceil(L / 6));
+    const L = Math.hypot(bx2 - ax, bz - az); if (L < 0.2) continue; const det = w >= 3 && nearRoute((ax + bx2) / 2, (az + bz) / 2, 42 + L / 2); if (det) roadDetail(S, height4, ax, az, bx2, bz, w, clear); const hw = Math.abs(w) / 2, nx = -(bz - az) / L * hw, nz = (bx2 - ax) / L * hw; const steps = Math.max(1, Math.ceil(L / 6));
     for (let s = 0; s < steps; s++) { const t0 = s / steps, t1 = (s + 1) / steps; const x0 = ax + (bx2 - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx2 - ax) * t1, z1 = az + (bz - az) * t1;
       const y = (x, z) => height4(x, z) + 0.12;
       S.quad(new THREE.Vector3(x0 - nx, y(x0 - nx, z0 - nz), z0 - nz), new THREE.Vector3(x1 - nx, y(x1 - nx, z1 - nz), z1 - nz), new THREE.Vector3(x1 + nx, y(x1 + nx, z1 + nz), z1 + nz), new THREE.Vector3(x0 + nx, y(x0 + nx, z0 + nz), z0 + nz), w < 0 ? railCol : roadCol, up);
-      if (w >= 10 && s % 2 === 0) { const lx = nx / hw * 0.12, lz = nz / hw * 0.12; S.quad(new THREE.Vector3(x0 - lx, y(x0, z0) + 0.02, z0 - lz), new THREE.Vector3(x1 - lx, y(x1, z1) + 0.02, z1 - lz), new THREE.Vector3(x1 + lx, y(x1, z1) + 0.02, z1 + lz), new THREE.Vector3(x0 + lx, y(x0, z0) + 0.02, z0 + lz), lineCol, up); }
+      if (!det && w >= 10 && s % 2 === 0) { const lx = nx / hw * 0.12, lz = nz / hw * 0.12; S.quad(new THREE.Vector3(x0 - lx, y(x0, z0) + 0.02, z0 - lz), new THREE.Vector3(x1 - lx, y(x1, z1) + 0.02, z1 - lz), new THREE.Vector3(x1 + lx, y(x1, z1) + 0.02, z1 + lz), new THREE.Vector3(x0 + lx, y(x0, z0) + 0.02, z0 + lz), lineCol, up); }
       // street lamps along the big roads, both sides
       if (w >= 9 && s % 5 === 0) for (const side of [-1, 1]) { const lx = x0 + nx * side * (1 + 1.4 / hw), lz = z0 + nz * side * (1 + 1.4 / hw); const m = new THREE.Matrix4().compose(new THREE.Vector3(lx, height4(lx, lz), lz), new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(-nx * side, -nz * side)), new THREE.Vector3(1, 1, 1));
         props.push({ geo: lampPoleG, color: cPole, m }, { geo: lampArmG, color: cPole, m }, { geo: lampHeadG, color: cLamp, m }); }
       // wrecks on the big roads (burnt cars, Seoul buses, orange taxis): cover for street fights
       if (w >= 10 && R() < 0.05 && R() < 0.4) { const t = R(); const cx = x0 + (x1 - x0) * t + (R() - 0.5) * hw * 0.8, cz = z0 + (z1 - z0) * t + (R() - 0.5) * hw * 0.8, cy = height4(cx, cz), ry = Math.atan2(bx2 - ax, bz - az) + (R() - 0.5) * 0.5; const q = new THREE.Quaternion().setFromAxisAngle(up, ry);
         const bus = R() < 0.45; if (bus) { const cb = cBus[Math.floor(R() * 3)]; const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.7, cz), q, new THREE.Vector3(1, 1, 1)); props.push({ geo: busG, color: R() < 0.4 ? new THREE.Color(0x2a2622) : cb, m }, { geo: busWinG, color: cWin2, m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 2.4, cz), q, new THREE.Vector3(1, 1, 1)) }); }
-        else { const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 0.75, cz), q, new THREE.Vector3(1, 1, 1)); props.push({ geo: taxiG, color: cTaxi, m }, { geo: taxiTopG, color: cWin2, m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.45, cz - 0), q, new THREE.Vector3(1, 1, 1)) }, { geo: taxiSignG, color: new THREE.Color(0xf4e04a), m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.85, cz), q, new THREE.Vector3(1, 1, 1)) }); }
+        else { const m = new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 0.75, cz), q, new THREE.Vector3(1, 1, 1)); if (nearRoute(cx, cz, 90)) car(S, height4, cx, cz, ry, cTaxi, true); else props.push({ geo: taxiG, color: cTaxi, m }, { geo: taxiTopG, color: cWin2, m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 1.45, cz - 0), q, new THREE.Vector3(1, 1, 1)) }); }
         const L2 = bus ? 5.5 : 2.3, W2 = bus ? 1.25 : 0.9; const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = W2 * c + L2 * sn, hz = W2 * sn + L2 * c; { const bx = new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + (bus ? 3.2 : 1.6), cz + hz)); bx.poly = rectPoly(cx, cz, W2, L2, ry); boxes.push(bx); } }
       else if (w >= 10 && R() < 0.05) { const t = R(); const cx = x0 + (x1 - x0) * t + (R() - 0.5) * hw, cz = z0 + (z1 - z0) * t + (R() - 0.5) * hw, cy = height4(cx, cz), ry = Math.atan2(bx2 - ax, bz - az) + (R() - 0.5) * 0.8;
-        props.push({ geo: wreckG, color: new THREE.Color(R() < 0.5 ? 0x26241f : 0x3a332b), m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 0.7, cz), new THREE.Quaternion().setFromAxisAngle(up, ry), new THREE.Vector3(1, 1, 1)) });
+        const burnt = new THREE.Color(R() < 0.5 ? 0x26241f : 0x3a332b); if (nearRoute(cx, cz, 70)) car(S, height4, cx, cz, ry, burnt); else props.push({ geo: wreckG, color: burnt, m: new THREE.Matrix4().compose(new THREE.Vector3(cx, cy + 0.7, cz), new THREE.Quaternion().setFromAxisAngle(up, ry), new THREE.Vector3(1, 1, 1)) });
         const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = 0.95 * c + 2.2 * sn, hz = 0.95 * sn + 2.2 * c; { const bx = new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + 1.4, cz + hz)); bx.poly = rectPoly(cx, cz, 0.95, 2.2, ry); boxes.push(bx); } } }
   }
+  // parked cars, left in the snow along the kerb: cover on both sides, the way itself stays open
+  { const Rc = rng(i * 613 + j * 9176 + 29); let left = 9; for (const [w, ax, az, bx, bz] of SEOUL.rByChunk.get(key) || []) { const L = Math.hypot(bx - ax, bz - az); if (w < 7 || L < 9) continue; const ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = 5; t < L - 4 && left > 0; t += 6.4) for (const g of [-1, 1]) { const r = Rc(), r2 = Rc(); if (r > 0.3) continue; const o = g * (w / 2 - 0.75), x = ax + ux * t - uz * o, z = az + uz * t + ux * o; if (nearRoute(x, z, 4) || !nearRoute(x, z, 45) || !clear(x + ux * 3, z + uz * 3, ux, uz, true) || !clear(x - ux * 3, z - uz * 3, ux, uz, true) || !clear(x, z, ux, uz, true) || boxes.some(b => x > b.min.x - 2.6 && x < b.max.x + 2.6 && z > b.min.z - 2.6 && z < b.max.z + 2.6 && !b.poly)) continue;
+      let hit = false; for (const b of boxes) if (b.car && Math.hypot(b.car[0] - x, b.car[1] - z) < 5) { hit = true; break; } if (hit) continue;
+      const ry = Math.atan2(ux, uz) + (g > 0 ? 0 : Math.PI) + (r2 - 0.5) * 0.12, tall = r2 > 0.68; car(S, height4, x, z, ry, carColor(Rc()), false, tall); left--; const y = height4(x, z), c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry)), hx = 0.9 * c + 2.2 * s, hz = 0.9 * s + 2.2 * c, bb = new THREE.Box3(new THREE.Vector3(x - hx, y - 0.3, z - hz), new THREE.Vector3(x + hx, y + 1.45, z + hz)); bb.poly = rectPoly(x, z, 0.9, 2.2, ry); bb.car = [x, z]; boxes.push(bb); } } }
   // crosswalks and traffic lights at the big intersections
   for (const nd of SEOUL.xByChunk.get(key) || []) {
     const lit = R() < 0.5 ? 0 : 2;
@@ -260,6 +319,7 @@ export function buildChunk4(i, j, skip) {
   if (props.length) { const pm = mergeColored(props); if (pm) group.add(pm); }
   if (group.children.length > 1) { const merged = mergeGeometries(group.children.map(m => m.geometry), false); if (merged) { group.children.forEach(m => m.geometry.dispose()); group.clear(); group.add(new THREE.Mesh(merged, propMat)); } }
   const tg = T.geo(); if (tg) group.add(new THREE.Mesh(tg, RUIN.mat));
+  const sg = G && G.mesh(); if (sg) group.add(sg);
   return { group, boxes };
 }
 
@@ -418,9 +478,9 @@ export function landmarkSkip() {
 }
 export function duskSky(scene) {
   const g = new THREE.SphereGeometry(900, 24, 12); const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x111a2e) }, mid: { value: new THREE.Color(0x3b3d58) }, hor: { value: new THREE.Color(0x9a6a52) } },
+    uniforms: { top: { value: new THREE.Color(0x1b2536) }, mid: { value: new THREE.Color(0x4b566b) }, hor: { value: new THREE.Color(0x8d93a3) }, dim: { value: 1 } },
     vertexShader: 'varying vec3 vp; void main(){ vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; varying vec3 vp; void main(){ vec3 d = normalize(vp); float y = d.y; vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, y)); c = mix(c, top, smoothstep(0.18, 0.7, y)); float glow = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.05, 0.8)))), 6.0); c += vec3(0.5, 0.25, 0.1) * glow; gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform float dim; varying vec3 vp; void main(){ vec3 d = normalize(vp); float y = d.y; vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, y)); c = mix(c, top, smoothstep(0.18, 0.7, y)); float glow = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.05, 0.8)))), 6.0); c += vec3(0.30, 0.20, 0.14) * glow; gl_FragColor = vec4(c * dim, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
   m.userData.outlineParameters = { visible: false }; const s = new THREE.Mesh(g, m); s.renderOrder = -1; s.frustumCulled = false; scene.add(s); return s;
 }
 // debug: kit-built buildings with a collapsed middle (used by the test harness)

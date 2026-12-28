@@ -1,0 +1,5 @@
+import sys; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__))); from lib import *
+with sync_playwright() as p:
+    b,pg=boot(p,int(sys.argv[1]),'&map=5','dev',(320,180)); pg.evaluate('__test.start()')
+    print(pg.evaluate("""()=>{const g=__game,r=g.renderer;r.info.autoReset=false;const out=[];for(let k=0;k<14;k++){for(let i=0;i<150;i++){g.player.hp=100;__test.step(1)}r.info.reset();g.render();const T=r.info.render.triangles,C=r.info.render.calls;const L=[...g.enemies,...g.allies];L.forEach(e=>{e._v=e.root.visible;e.root.visible=false});r.info.reset();g.render();const B=r.info.render.triangles,BC=r.info.render.calls;L.forEach(e=>e.root.visible=e._v);out.push([g.mission.t|0,T>>10,C,'base',B>>10,BC,g.enemies.length].join('/'))}
+      const by={};g.scene.traverse(o=>{if(o.isMesh&&o.visible&&!o.isSkinnedMesh){let q=o,v=true;while(q){if(!q.visible)v=false;q=q.parent}if(!v)return;const n=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3;if(n>4000)by[(o.name||o.type)+'#'+o.id]=n|0}});return [out.join('  '),JSON.stringify(by)]}"""),ERR); b.close()

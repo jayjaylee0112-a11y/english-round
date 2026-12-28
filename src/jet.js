@@ -4,7 +4,10 @@
 //   switch or button = cannon, second switch/button = bomb. I = invert pitch, U = invert throttle.
 import * as THREE from 'three';
 import { toon, toonRamp } from './assets.js';
-import { heightAt, rayWorld, BOUNDS } from './world.js';
+import { heightAt as landAt, rayWorld, BOUNDS, MAPSTATE } from './world.js';
+import { onDeck } from './world6.js';
+
+const heightAt = (x, z) => MAPSTATE.id === 6 ? Math.max(0, landAt(x, z)) : landAt(x, z);   // the sea is the ground for an aircraft
 import { sfx, setWind, setJet } from './audio.js';
 
 const V = () => new THREE.Vector3();
@@ -96,7 +99,9 @@ export class Jet {
       const yawRate = c.yaw * 0.7 * Math.min(1, this.speed / 8 + 0.15); this.q.premultiply(dq.setFromAxisAngle(ay, yawRate * dt));
       const e = new THREE.Euler().setFromQuaternion(this.q, 'YXZ'); let pitch = -e.x; if (this.speed > ROTATE && c.pitch > 0.2) pitch = Math.min(0.28, pitch + dt * 0.5); else pitch = Math.max(0, pitch - dt * 0.6);
       this.q.setFromEuler(new THREE.Euler(-pitch, e.y, 0, 'YXZ'));
+      const deck = MAPSTATE.id === 6 && onDeck(this.pos.x, this.pos.z), y0 = this.pos.y; if (deck && this.thr > 0.5 && this.speed < 88) this.speed += 42 * dt; else if (deck && this.thr < 0.3 && this.speed > 2) this.speed = Math.max(0, this.speed - 45 * dt);   // catapult and arresting wires
       this.pos.addScaledVector(V().set(f.x, 0, f.z).normalize(), this.speed * dt); this.pos.y = heightAt(this.pos.x, this.pos.z) + GEAR_H;
+      if (this.pos.y < y0 - 2.5) { this.pos.y = y0; this.onGround = false; g.hud.toast(this.speed > STALL ? '발함!' : '속도가 부족하다!'); }   // over the bow
       if (pitch > 0.12 && this.speed > ROTATE) { this.onGround = false; g.hud.toast('이륙!'); }
     } else {
       this.q.multiply(dq.setFromAxisAngle(ax, -c.pitch * 1.35 * eff * dt)); this.q.multiply(dq.setFromAxisAngle(az, -c.roll * 2.7 * eff * dt)); this.q.multiply(dq.setFromAxisAngle(ay, c.yaw * 0.45 * eff * dt));
@@ -142,7 +147,7 @@ export class Jet {
       b.mesh.position.copy(b.pos); b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.vel.clone().normalize());
       const d = b.pos.clone().sub(prev), L = d.length(); const t = L > 0 ? rayWorld(g.colliders, prev, d.clone().normalize(), L) : -1;
       if (t >= 0 || b.pos.y <= heightAt(b.pos.x, b.pos.z)) { const at = t >= 0 ? prev.addScaledVector(d.normalize(), t) : b.pos.clone().setY(heightAt(b.pos.x, b.pos.z)); this.blast(at); g.scene.remove(b.mesh); this.bombs.splice(i, 1); } }
-    if (this.dead && (this.respawnT -= dt) <= 0) { this.reset(); g.hud.toast('KF-16 재배치 완료 (임시 활주로)'); }
+    if (this.dead && (this.respawnT -= dt) <= 0) { this.reset(); g.hud.toast(MAPSTATE.id === 6 ? 'KF-16 재배치 완료 (항공모함)' : 'KF-16 재배치 완료 (임시 활주로)'); }
   }
   cannon() {
     const g = this.game; const f = this.fwd(); const m = this.pos.clone().add(V().set(-0.9 * SC, 0.6 * SC, 5.5 * SC).applyQuaternion(this.q));
@@ -176,6 +181,6 @@ export class Jet {
   }
   crash(at) {
     const g = this.game; this.dead = true; this.root.visible = false; this.mark.visible = false; this.respawnT = 25; this.blast(at);
-    const p = g.player; const pilot = this.pilot; this.pilot = null; this.ghost = false; if (pilot) { p.inJet = null; p.pos.copy(at); p.y = at.y; p.damage(999, at, g); g.hud.banner('KF-16 추락', '전투기는 25초 뒤 활주로에 다시 배치된다'); }
+    const p = g.player; const pilot = this.pilot; this.pilot = null; this.ghost = false; if (pilot) { p.inJet = null; p.pos.copy(at); p.y = at.y; p.damage(999, at, g); g.hud.banner('KF-16 추락', '전투기는 25초 뒤 다시 배치된다'); }
   }
 }

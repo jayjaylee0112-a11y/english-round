@@ -1,15 +1,19 @@
 // Map 5 "캠프 페이지 (양구)": a ROK base in a Gangwon mountain valley, the morning the North came through the tunnels.
 // Layout follows the school plan: ops building (start) → along A hangar → runway road → helipad (escape).
+import { decorate5 } from './deco45.js';
 import * as THREE from 'three';
 import { toonRamp } from './assets.js';
 import { VSoup, Fort } from './station.js';
 
 export const BOUNDS5 = { minX: -620, maxX: 620, minZ: -560, maxZ: 420 };
 export const HELIPAD = { x: 252, z: -126 };
-export const TUNNELS5 = [{ x: 150, z: -318, ri: 0 }, { x: -40, z: -336, ri: 7 }, { x: -236, z: -306, ri: 11 }];
-// path the NK pour down (index 0 = tunnel above the helipad … last = inside the ops building); the player walks it backwards
-export const ROUTE5 = [[150, -306], [162, -248], [196, -186], [236, -132], [186, -99], [124, -99], [62, -99], [0, -99], [-60, -99], [-120, -99], [-160, -99], [-203, -99], [-203, -60], [-203, -20], [-203, 20], [-204, 42]];
-export const CPS5 = [[-203, 44, '군사작전 수행 건물 (출발)'], [-203, -30, 'A 격납고 옆 골목'], [-180, -99, '활주로 서쪽 도로'], [-50, -99, '막사 앞 도로'], [96, -99, 'C 격납고 북쪽'], [238, -116, '헬기 활주로 (탈출 지점)']];
+export const TUNNELS5 = [{ x: 150, z: -318, ri: 0 }, { x: -40, z: -336, ri: 7 }, { x: -236, z: -306, ri: 7 }];
+// path the NK pour down (index 0 = tunnel above the helipad … last = the firing line, where the film ends and you start); the player walks it backwards
+export const ROUTE5 = [[150, -306], [162, -248], [196, -186], [236, -132], [186, -99], [124, -99], [62, -99], [21, -100]];
+// the firing range where the opening film trains (north side of the road, x 10..34): [x, z] of the pop-up targets, and the floodlight masts
+export const RANGE5 = { targets: [[14, -121], [17.5, -125], [20.5, -119.5], [23, -128], [25.6, -122], [28.4, -126], [31, -120.5], [11, -131], [34, -131]], masts: [[4, -107.4, 1], [40, -107.4, 1], [-2, -156, -1], [50, -156, -1]] };
+const FILM = typeof window !== 'undefined' && window.FILM;   // set only while the film is being recorded: the base is still in one piece
+export const CPS5 = [[21.6, -101, '사격선 (방어선)'], [66, -99, 'C 격납고 앞 도로'], [122, -99, '연병장 앞 도로'], [184, -99, '헬기장 진입로'], [238, -116, '헬기 활주로 (탈출 지점)']];
 
 const sm = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 // valley floor near 0, mountains on every side (higher and closer in the north, where the tunnels are)
@@ -20,7 +24,7 @@ export function height5(x, z) {
   h += north * (150 + ridge) + south * (110 + ridge * 0.8) + west * (130 + ridge) + east * (120 + ridge * 0.9);
   // base area kept flat (runway, roads, buildings)
   const inBase = sm(1 - Math.max(Math.abs(x + 10) - 330, Math.abs(z + 40) - 140, 0) / 40);
-  return h * (1 - inBase * 0.9);
+  return h * (1 - inBase * 0.97);   /* flatter than the thickness of the painted roads: the ground used to come up through them in big blots */
 }
 
 class Soup { // merged vertex-coloured boxes
@@ -98,7 +102,7 @@ export function buildCamp(scene, colliders) {
   for (const [x, z] of [[-230, -96], [-120, -108], [20, -88], [150, -108], [214, -100]]) { S.box(x - 2.2, x + 2.2, 0, 1.1, z - 0.4, z + 0.4, 0xa68f63); colliders.push(new THREE.Box3(new THREE.Vector3(x - 2.2, 0, z - 0.4), new THREE.Vector3(x + 2.2, 1.1, z + 0.4))); }
   for (const [x, z, a] of [[-100, -92, 0], [-20, 20, 1], [70, -60, 0], [-250, 90, 1]]) { const w = a ? 2.2 : 5, d = a ? 5 : 2.2; box(x - w / 2, x + w / 2, 0.4, 2.3, z - d / 2, z + d / 2, 0x4d5a3c); S.box(x - w / 2 + 0.2, x + w / 2 - 0.2, 2.3, 3.1, z - d / 2 + 0.2, z + d / 2 - 0.2, 0x5a6646); }
   // two KF-16 shelters' wreckage burning on the runway
-  for (const [x, z] of [[-60, -132], [70, -128]]) { S.box(x - 7, x + 7, 0, 1.0, z - 1.3, z + 1.3, 0x2b2a28); S.box(x - 1.5, x + 1.5, 0, 0.6, z - 5, z + 5, 0x2b2a28); S.box(x + 4, x + 6, 1, 3.4, z - 0.2, z + 0.2, 0x252422); colliders.push(new THREE.Box3(new THREE.Vector3(x - 7, 0, z - 1.3), new THREE.Vector3(x + 7, 1.0, z + 1.3))); }
+  if (!FILM) for (const [x, z] of [[-60, -132], [70, -128]]) { S.box(x - 7, x + 7, 0, 1.0, z - 1.3, z + 1.3, 0x2b2a28); S.box(x - 1.5, x + 1.5, 0, 0.6, z - 5, z + 5, 0x2b2a28); S.box(x + 4, x + 6, 1, 3.4, z - 0.2, z + 0.2, 0x252422); colliders.push(new THREE.Box3(new THREE.Vector3(x - 7, 0, z - 1.3), new THREE.Vector3(x + 7, 1.0, z + 1.3))); }
   label(scene, 'KF 활주로', -260, 0.15, -104.6, Math.PI, 14, '#3e3f42');
   // ---- NK tunnel mouths in the northern hillside ----
   for (const t of TUNNELS5) { const y = height5(t.x, t.z); S.box(t.x - 5, t.x + 5, y - 1, y + 6.5, t.z - 6, t.z - 2, 0x8d8a80); S.box(t.x - 3.4, t.x + 3.4, y - 0.5, y + 4.6, t.z - 2.05, t.z - 1.95, 0x07070a); S.box(t.x - 4, t.x + 4, y - 0.4, y + 0.05, t.z - 2, t.z + 8, 0x5f5747);
@@ -119,9 +123,16 @@ export function buildCamp(scene, colliders) {
     // helipad: a sandbag ring with gaps so you can hold the pad
     for (let k = 0; k < 10; k++) { if (k === 4 || k === 7 || k === 0) continue; const a0 = k / 10 * Math.PI * 2, a1 = (k + 0.7) / 10 * Math.PI * 2, R = 30;
       f.bags(HELIPAD.x + Math.cos(a0) * R, HELIPAD.z + Math.sin(a0) * R, HELIPAD.x + Math.cos(a1) * R, HELIPAD.z + Math.sin(a1) * R, 0); }
+    // firing range: a low sandbag line, tyres, concrete blocks between the lanes, targets, four floodlight masts
+    f.bags(10, -106.4, 15.5, -106.4, 0, 3); f.bags(16.5, -106.4, 27.5, -106.4, 0, 3); f.bags(28.5, -106.4, 34, -106.4, 0, 3); f.jersey(8.5, -124, 8.5, -118, 0); f.jersey(36.5, -124, 36.5, -118, 0);
+    for (const [x, z] of [[18.8, -116], [27, -117.2]]) for (let q = 0; q < 3; q++) S.box(x - 0.5, x + 0.5, q * 0.28, q * 0.28 + 0.24, z - 0.5, z + 0.5, 0x1b1c1e);
+    if (!FILM) for (const [x, z] of RANGE5.targets) { S.box(x - 0.05, x + 0.05, 0, 0.7, z - 0.05, z, 0x4a3a2a); S.box(x - 0.27, x + 0.27, 0.6, 1.4, z, z + 0.04, 0xe8e2d2); S.box(x - 0.13, x + 0.13, 1.4, 1.72, z, z + 0.04, 0xe8e2d2); S.box(x - 0.16, x + 0.16, 0.84, 1.16, z + 0.04, z + 0.05, 0xc2352b); S.box(x - 0.06, x + 0.06, 0.94, 1.06, z + 0.05, z + 0.06, 0xe8e2d2); }
+    for (const [x, z, s] of RANGE5.masts) { const y = hy(x, z); S.box(x - 0.12, x + 0.12, y, y + 9, z - 0.12, z + 0.12, 0x565d61); S.box(x - 1.3, x + 1.3, y + 8.7, y + 9.0, z - 0.1, z + 0.1, 0x565d61); for (const d of [-1, 0, 1]) S.box(x + d * 0.9 - 0.35, x + d * 0.9 + 0.35, y + 9, y + 9.6, z - 0.15, z + 0.15, 0x3a4045); col(x - 0.15, x + 0.15, 0, 9, z - 0.15, z + 0.15); }
+    label(scene, '사격장', 34.6, 1.7, -103.9, 0, 2.4, '#23405e');
     f.drum(-195, -100, 0); f.drum(60, -92, 0); f.drum(205, -112, 0, 0x34452a);
     const om = O.mesh(mat); om.name = 'campCover'; scene.add(om); }
+  const deco = decorate5(scene, colliders, height5);
   const bm = S.mesh(mat); bm.name = 'camp'; scene.add(bm);
   const fm = F.mesh(mat); fm.userData.outlineParameters = { visible: false }; scene.add(fm);
-  return { plumes: [[-180, -10], [-130, -45], [-60, -132], [70, -128], [-75, -30], [17, -60]].map(([x, z]) => new THREE.Vector3(x, height5(x, z) + 14, z)) };
+  return { deco, plumes: [[-180, -10], [-130, -45], [-60, -132], [70, -128], [-75, -30], [17, -60]].map(([x, z]) => new THREE.Vector3(x, height5(x, z) + 14, z)) };
 }
