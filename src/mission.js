@@ -206,9 +206,9 @@ export class Mission {
       const r = g.rockets[i]; r.t += dt; r.vel.y -= 1.2 * dt;
       const step = r.vel.clone().multiplyScalar(dt), len = step.length(), dir = step.clone().divideScalar(len);
       let hitT = len + 1, hitVeh = null;
-      for (const v of g.vehicles) if (v.active && v.team !== 'ally') { const t = segmentHitsBox(r.pos, dir, len, v.box); if (t >= 0 && t < hitT) { hitT = t; hitVeh = v; } }
-      for (const e of g.enemies) if (!e.dead && !e.sleep && e.pos.distanceToSquared(r.pos) < 40) { const c = e.bones.spine2.getWorldPosition(new THREE.Vector3()); const t = Math.max(0, Math.min(len, c.clone().sub(r.pos).dot(dir))); if (r.pos.clone().addScaledVector(dir, t).distanceTo(c) < 0.5 && t < hitT) { hitT = t; hitVeh = null; } }
-      const tw = rayWorld(g.colliders, r.pos, dir, len); if (tw >= 0 && tw < hitT) { hitT = tw; hitVeh = (g.vehicles.find(v => v.box.containsPoint(r.pos.clone().addScaledVector(dir, tw + 0.05))) || null); if (hitVeh && hitVeh.team === 'ally') hitVeh = null; }
+      for (const v of g.vehicles) if (v.active && (v.team !== 'ally' || (this.br && v !== g.player.inVehicle))) { const t = segmentHitsBox(r.pos, dir, len, v.box); if (t >= 0 && t < hitT) { hitT = t; hitVeh = v; } }
+      for (const e of this.br ? this.foes() : g.enemies) if (!e.dead && !e.sleep && e.pos.distanceToSquared(r.pos) < 40) { const c = e.bones ? e.bones.spine2.getWorldPosition(new THREE.Vector3()) : e.chest(new THREE.Vector3()); const t = Math.max(0, Math.min(len, c.clone().sub(r.pos).dot(dir))); if (r.pos.clone().addScaledVector(dir, t).distanceTo(c) < 0.5 && t < hitT) { hitT = t; hitVeh = null; } }
+      const tw = rayWorld(g.colliders, r.pos, dir, len); if (tw >= 0 && tw < hitT) { hitT = tw; hitVeh = (g.vehicles.find(v => v.box.containsPoint(r.pos.clone().addScaledVector(dir, tw + 0.05))) || null); if (hitVeh && hitVeh.team === 'ally' && !this.br) hitVeh = null; }
       if (hitT <= len || r.t > 4) {
         const at = r.pos.clone().addScaledVector(dir, Math.min(hitT, len)); g.scene.remove(r.mesh); g.rockets.splice(i, 1);
         g.fx.explosion(at); sfx.boom(at.distanceTo(g.player.pos)); g.shake = Math.max(g.shake, Math.max(0, 1 - at.distanceTo(g.player.pos) / 25));

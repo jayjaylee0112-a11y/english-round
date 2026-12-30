@@ -61,6 +61,7 @@ function buildEnemyTank() {
   return { hullG, turretG, barrelG };
 }
 
+const foesOf = g => g.mission.br ? g.mission.foes() : g.enemies, foeCar = (g, v) => v.team === 'enemy' || (g.mission.br && v !== g.player.inVehicle);
 export const CLEARANCE = 0.5;   // gap under a tank's hull
 function bounds(b, y0, y1) { const P = b.poly; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < 8; i += 2) { if (P[i] < x0) x0 = P[i]; if (P[i] > x1) x1 = P[i]; if (P[i + 1] < z0) z0 = P[i + 1]; if (P[i + 1] > z1) z1 = P[i + 1]; } b.min.set(x0, y0, z0); b.max.set(x1, y1, z1); }
 export class Vehicle {
@@ -305,10 +306,10 @@ const _mv = new THREE.Vector3();
 export function mgBurst(game, v, to, byPlayer, spread = 0.02) { // one MG round from the roof gun toward a point
   const m = v.muzzle(_mv.clone()); const dir = to.clone().sub(m).normalize(); dir.x += (Math.random() - 0.5) * spread; dir.y += (Math.random() - 0.5) * spread; dir.z += (Math.random() - 0.5) * spread; dir.normalize();
   const own = v.box.clone(); v.box.makeEmpty(); let t = rayWorld(game.colliders, m, dir, 160); v.box.copy(own); if (t < 0) t = 160;
-  let hitE = null; for (const en of game.enemies) { if (en.dead || en.sleep) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < t && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.55) { t = tt; hitE = en; } }
+  let hitE = null; for (const en of foesOf(game)) { if (en.dead || en.sleep) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < t && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.55) { t = tt; hitE = en; } }
   const at = m.clone().addScaledVector(dir, t); game.fx.tracer(m, at); game.fx.muzzle(m, 1.4); if (!hitE && game.fx.impact) game.fx.impact(at, dir.clone().negate());
   if (hitE) { const k = hitE.damage(byPlayer ? 18 : 14, v.pos, game); if (byPlayer) { game.player.hits++; game.hud.hitmarker(k, false); if (k) { game.player.kills++; game.onKill(hitE, false, 'player'); } } else if (k && game.onUnitKilled) game.onUnitKilled(hitE, v); }
-  else for (const o of game.vehicles) if (o.team === 'enemy' && o.active && !o.dead && o.box.distanceToPoint(at) < 0.5) { o.damage(byPlayer ? 2 : 1, game, byPlayer); if (byPlayer) game.hud.hitmarker(o.dead, false); break; }
+  else for (const o of game.vehicles) if (foeCar(game, o) && o.active && !o.dead && o.box.distanceToPoint(at) < 0.5) { o.damage(byPlayer ? 2 : 1, game, byPlayer); if (byPlayer) game.hud.hitmarker(o.dead, false); break; }
   return at;
 }
 export class ArmoredTruck extends Vehicle {

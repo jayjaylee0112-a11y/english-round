@@ -61,6 +61,9 @@ export const WEAPONS = {
   magnum: { name: '.357 매그넘', short: '357', mag: 6, rof: 0.32, dmg: 60, hip: 1.2, adsS: 0.3, recoil: 0.03, reload: 2.8, maxRes: 48, semi: true },
   rpg: { name: 'RPG-7', short: 'RPG', mag: 1, maxRes: 6 },
 };
+// survival map: everybody else is a foe, also the other players; the walls do not care who you are
+export const foesOf = g => g.mission.br ? g.mission.foes() : g.enemies;
+export const foeCar = (g, v) => v.team === 'enemy' || (g.mission.br && v !== g.player.inVehicle);
 const GUN_KINDS = ['m4', 'ak', 'ar15', 'arinf', 'm249', 'ci789', 'k13', 'amr', 'magnum'];
 
 export class Player {
@@ -191,7 +194,7 @@ export class Player {
   // ---- aim assist: find the enemy closest to the crosshair inside a cone ----
   assistTarget(maxDeg) {
     const e = this.eye(), f = this.forward(); const max = maxDeg * Math.PI / 180, cand = [];
-    for (const en of this.game.enemies) {
+    for (const en of foesOf(this.game)) {
       if (en.dead || en.sleep) continue; const dx = en.pos.x - e.x, dy = en.pos.y + 1.1 - e.y, dz = en.pos.z - e.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > 4900) continue;
       const d = Math.sqrt(d2), a = Math.acos(Math.max(-1, Math.min(1, (dx * f.x + dy * f.y + dz * f.z) / d))); if (a < max + Math.atan(0.9 / d)) cand.push({ en, a, d });
     }
@@ -239,11 +242,11 @@ export class Player {
     this.proneK += ((prone ? 1 : 0) - this.proneK) * Math.min(1, dt * 9); this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
     this.ads = inp.ads && !this.reloading && !(this.weapon === 'rpg' && this.rpgReload); this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
     this.sprint = inp.sprint && inp.mz > 0 && !this.ads && !this.crouch;
-    const sp = prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6;
+    const sp = prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6, bst = this.boost || 1;
     const fwd = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = this.rightVec();
     const wish = V().addScaledVector(fwd, inp.mz).addScaledVector(right, inp.mx); if (wish.lengthSq() > 1) wish.normalize();
     const floor0 = groundAt(this.pos.x, this.pos.z, this.y); const ground = this.y <= floor0 + 0.06;
-    const acc = ground ? 12 : 3; this.vel.x += (wish.x * sp - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wish.z * sp - this.vel.z) * Math.min(1, dt * acc);
+    const acc = ground ? 12 : 3; this.vel.x += (wish.x * sp * bst - this.vel.x) * Math.min(1, dt * acc); this.vel.z += (wish.z * sp * bst - this.vel.z) * Math.min(1, dt * acc);
     const ox = this.pos.x, oz = this.pos.z;
     const top = this.y + (prone && this.proneK > 0.6 ? CLEARANCE - 0.38 : 1.7 - this.crouchK * 0.6), solid = () => insideSolid(game.colliders, this.pos.x, this.pos.z, this.y + 0.12, top - 0.02);
     { const n = Math.max(1, Math.ceil(Math.hypot(this.vel.x, this.vel.z) * dt / 0.15)); const wasIn = solid();   // small steps: never skip through a thin wall
@@ -274,7 +277,7 @@ export class Player {
     this.nearDrop = this.game.mission.nearestDrop(this.pos);
     this.nearTank = null; this.nearJet = null; this.nearZip = null; this.nearRide = game.map === 6 && !game.mp ? game.mission.nearRide(this) : null; if (game.map === 4 && !this.zip && !this.nearDrop) { const k = ZIPS4.findIndex(z => Math.hypot(this.pos.x - z.pts[0][0], this.pos.z - z.pts[0][1]) < 6); if (k >= 0) this.nearZip = { k, name: ZIPS4[k].name, to: ZIPS4[k].to }; }
     if (!this.nearRide && game.heli && game.heli.canBoard(this)) this.nearJet = game.heli; else if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
-    if (!this.nearDrop && !game.mp) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2) { this.nearTank = v; break; }
+    if (!this.nearDrop && (!game.mp || game.mission.br)) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2 && !(game.mission.br && game.mission.busy(v))) { this.nearTank = v; break; }
     const MT = game.mission.mortars; this.nearMortar = MT && !this.nearDrop && !this.nearRide && !this.nearJet && !this.nearTank && !this.nearZip ? MT.near(this) : null;
     if (inp.interact && this.nearMortar) MT.use(this.nearMortar, this);
     else if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
@@ -312,7 +315,7 @@ export class Player {
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.kick = Math.max(0, this.kick - dt * 10);
     // regen
-    if (this.regenT > 0) this.regenT -= dt; else this.hp = Math.min(100, this.hp + 25 * dt);
+    if (this.regenT > 0) this.regenT -= dt; else this.hp = Math.min(100, this.hp + (game.mission.regen ?? 25) * dt);
     this.vm.mixer.update(dt); grip(this.vm);
     this.updateCamera(dt);
   }
@@ -335,7 +338,7 @@ export class Player {
     // hit test: world then enemies
     let tWorld = rayWorld(game.colliders, e, dir, 200); if (tWorld < 0) tWorld = 200;
     let best = null, bestT = tWorld;
-    for (const en of game.enemies) {
+    for (const en of foesOf(game)) {
       if (en.dead || en.sleep) continue; { const dx = en.pos.x - e.x, dy = en.pos.y + 0.9 - e.y, dz = en.pos.z - e.z, t = dx * dir.x + dy * dir.y + dz * dir.z; if (t < -1.5 || dx * dx + dy * dy + dz * dz - t * t > 4) continue; }   // nowhere near the line of fire
       const hv = en.hitVolumes();
       const th = raySphere(e, dir, hv.head, hv.headR); if (th > 0 && th < bestT) { bestT = th; best = { en, head: true }; }
@@ -344,13 +347,13 @@ export class Player {
     const hitPos = e.clone().addScaledVector(dir, bestT);
     if (game.mission.fun && game.mission.fun.shot(e, dir, bestT)) { this.hits++; game.hud.hitmarker(false, false); } else if (best) {
       this.hits++; if (best.head) this.heads++;
-      const killed = best.en.damage(best.head ? (W.head || 100) : W.dmg, this.pos, game);
+      const killed = best.en.damage((best.head ? (W.head || 100) : W.dmg) * (game.mission.power || 1), this.pos, game);
       game.hud.hitmarker(killed, best.head); killed ? sfx.kill() : sfx.hit();
       game.fx.impact(hitPos, dir.clone().negate());
       if (killed) { this.kills++; game.onKill(best.en, best.head); }
     } else if (bestT < 200) {
       game.fx.impact(hitPos, dir.clone().negate());
-      for (const v of game.vehicles || []) if (v.team === 'enemy' && v.active && !v.dead && v.box.distanceToPoint(hitPos) < 0.2) { const vd = W.veh || (v.kind === 'emplacement' ? 2 : v.kind === 'core' ? 5 : 1.5); if (vd) { v.damage(vd, game, true); game.hud.hitmarker(v.dead, false); } break; }
+      for (const v of game.vehicles || []) if (foeCar(game, v) && v.active && !v.dead && v.box.distanceToPoint(hitPos) < 0.2) { const vd = W.veh || (v.kind === 'emplacement' ? 2 : v.kind === 'core' ? 5 : 1.5); if (vd) { v.damage(vd, game, true); game.hud.hitmarker(v.dead, false); } break; }
     }
     // effects
     const mw = this.vmMuzzleWorld(); game.fx.tracer(mw, hitPos); game.fx.light.position.copy(e); game.fx.light.intensity = 3; game.fx.lightT = 0.04;
@@ -392,7 +395,7 @@ export class Player {
     this.yaw -= inp.dx * inp.lookScale * (this.tankZoom > 0.5 ? 0.4 : 1); this.pitch = Math.max(-0.45, Math.min(0.35, this.pitch - inp.dy * inp.lookScale * (this.tankZoom > 0.5 ? 0.4 : 1)));
     this.tankZoom += ((inp.ads ? 1 : 0) - this.tankZoom) * Math.min(1, dt * 10); this.adsK = 0; this.speed2d = Math.abs(v.vel); this.sprint = false; this.crouch = false;
     this.tankCd -= dt; this.fireCd -= dt;
-    if (this.regenT > 0) this.regenT -= dt; else this.hp = Math.min(100, this.hp + 25 * dt);
+    if (this.regenT > 0) this.regenT -= dt; else this.hp = Math.min(100, this.hp + (game.mission.regen ?? 25) * dt);
     // camera: orbit behind the turret (3rd person) or gunner sight when zoomed
     const pivot = v.turretTop().add(new THREE.Vector3(0, 1.2, 0)); const f = this.forward();
     const third = pivot.clone().addScaledVector(f, -this.camDist).add(new THREE.Vector3(0, 1.6, 0));
@@ -429,14 +432,14 @@ export class Player {
     v.box.makeEmpty(); let t = rayWorld(game.colliders, m, dir, 320); v.place();
     // direct hits on soldiers along the shell's path
     let hitE = null, bestT = t < 0 ? 320 : t;
-    for (const en of game.enemies) { if (en.dead || en.sleep) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < bestT && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.7) { bestT = tt; hitE = en; } }
+    for (const en of foesOf(game)) { if (en.dead || en.sleep) continue; const c = en.chest(V()); const tt = c.clone().sub(m).dot(dir); if (tt > 0 && tt < bestT && m.clone().addScaledVector(dir, tt).distanceTo(c) < 0.7) { bestT = tt; hitE = en; } }
     const at = m.clone().addScaledVector(dir, bestT);
     game.fx.muzzle(m, 6); game.fx.tracer(m, at); sfx.cannon(4); game.shake = Math.max(game.shake, 0.45); this.pitch += 0.015;
     game.fx.explosion(at); sfx.boom(at.distanceTo(this.pos));
-    let veh = null; for (const o of game.vehicles) if (o !== v && o.team === 'enemy' && o.active && !o.dead && o.box.distanceToPoint(at) < 0.6) { veh = o; break; }
-    if (veh) { this.hits++; veh.damage(game.map === 4 ? 170 : 40, game, true); game.hud.hitmarker(veh.dead, false); }
+    let veh = null; for (const o of game.vehicles) if (o !== v && foeCar(game, o) && o.active && !o.dead && o.box.distanceToPoint(at) < 0.6) { veh = o; break; }
+    if (veh) { this.hits++; veh.damage(game.map === 4 || game.map === 7 ? 170 : 40, game, true); game.hud.hitmarker(veh.dead, false); }
     if (hitE) { this.hits++; const k = hitE.damage(300, v.pos, game); if (k) { this.kills++; game.onKill(hitE, false, 'tank'); } game.hud.hitmarker(k, false); }
-    game.splash(at, game.map === 4 ? 6.5 : 4.6, game.map === 4 ? 240 : 150, 0, 'playerTank');
+    game.splash(at, game.map === 4 || game.map === 7 ? 6.5 : 4.6, game.map === 4 ? 240 : 150, 0, 'playerTank', veh || undefined);
     game.noiseAt = this.pos.clone(); game.noiseT = 0.5;
   }
   rpgMuzzleWorld() { return this.rpg.localToWorld(V().set(0, 0, -0.8)); }

@@ -33,16 +33,20 @@ class Avatar {
   take(a) {
     const x = +a[0], y = +a[1], z = +a[2]; if (!isFinite(x)) return;
     if (!this.has) { this.pos.set(x, y, z); this.yaw = +a[3]; } this.has = true; this.tgt.set(x, y, z); this.tyaw = +a[3]; this.pitch = +a[4]; this.flags = +a[5]; this.hp = +a[6];
-    this.alive = !(this.flags & 8) && this.hp > 0; this.crouch = !!(this.flags & 2); this.speed2d = this.flags & 1 ? 4 : 0;
+    this.alive = !(this.flags & 8) && this.hp > 0; this.crouch = !!(this.flags & 2); this.speed2d = this.flags & 1 ? 4 : 0; this.car = a[7] !== undefined && a[7] !== '' ? [+a[7], +a[8], +a[9]] : null;
   }
   get inPlane() { return !!(this.flags & 16); }
+  // survival map: other players can be hit
+  get dead() { return !this.has || !this.alive || this.inPlane || !!(this.flags & 64); }
+  hitVolumes() { const p = this.pos, k = this.crouch ? 0.62 : 1; return { body: [new THREE.Vector3(p.x, p.y + 0.35, p.z), new THREE.Vector3(p.x, p.y + 1.42 * k, p.z)], bodyR: 0.29, head: new THREE.Vector3(p.x, p.y + 1.68 * k, p.z), headR: 0.16 }; }
   chest(out = V()) { return out.set(this.pos.x, this.pos.y + (this.crouch ? 0.85 : 1.3), this.pos.z); }
   eye(out = V()) { return out.set(this.pos.x, this.pos.y + 1.6, this.pos.z); }
-  damage(n, from, game) { if (!this.alive || this.inPlane) return false; game.mp.toPlayer(this.id, { t: 'd', n: Math.round(n), x: +from.x.toFixed(1), y: +from.y.toFixed(1), z: +from.z.toFixed(1) }); return false; }
+  damage(n, from, game) { if (!this.alive || this.inPlane) return false; if (game.mp.isClient) { game.mp.toHost({ t: 'pp', to: this.id, p: game.mp.id, n: Math.round(n), x: +from.x.toFixed(1), y: +from.y.toFixed(1), z: +from.z.toFixed(1) }); return false; } game.mp.toPlayer(this.id, { t: 'd', n: Math.round(n), x: +from.x.toFixed(1), y: +from.y.toFixed(1), z: +from.z.toFixed(1) }); return false; }
   update(dt) {
     const g = this.game; this.root.visible = this.has && !this.inPlane; this.inCoverTime = this.speed2d > 1 ? 0 : (this.inCoverTime || 0) + dt;
     if (!this.root.visible) return;
     const k = Math.min(1, dt * 10); this.pos.lerp(this.tgt, k); let dy = this.tyaw - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.yaw += dy * k;
+    if (this.flags & 64) { this.root.visible = false; if (this.flags & 4 && this.alive && (this.fireT -= dt) <= 0) { this.fireT = 0.1; const m = this.eye(V()); m.y += 1.1; const d = V().set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); m.addScaledVector(d, 2); g.fx.muzzle(m, 1.3); g.fx.tracer(m, m.clone().addScaledVector(d, 90)); const hd = m.distanceTo(g.player.pos); if (hd < 220) sfx.m4far(hd, 0); } return; }
     if (this.flags & 32 && !this.heli) { this.heli = makeHeli(); g.scene.add(this.heli); } if (this.heli) { this.heli.visible = !!(this.flags & 32) && this.alive; if (this.heli.visible) { this.heli.position.copy(this.pos); this.heli.rotation.y = this.yaw; spinHeli(this.heli, dt); g.rotorL = Math.max(g.rotorL || 0, 0.5 * Math.max(0, 1 - this.pos.distanceTo(g.player.pos) / 160)); this.root.visible = false; return; } }
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw + Math.PI;
     const anim = !this.alive ? 'Death' : this.flags & 4 ? 'Fire' : this.flags & 1 ? 'Run' : this.crouch ? 'CrouchAim' : 'Idle';
@@ -126,12 +130,12 @@ export class MP {
     for (const a of this.avatars.values()) a.update(dt);
     if (this.isClient) {
       if (this.lostT > 0 && (this.lostT -= dt) <= 0) this.roomClosed(null);
-      { const p = g.player; if (p.alive) this.deadT = 0; else if (!(g.intro && g.intro.active) && (this.deadT += dt) >= RESPAWN) { this.deadT = 0; g.mission.respawn(); } }
+      { const p = g.player; if (p.alive) this.deadT = 0; else if (!g.mission.br && !(g.intro && g.intro.active) && (this.deadT += dt) >= RESPAWN) { this.deadT = 0; g.mission.respawn(); } }
       this.watchCells(g.player.pos);
       if ((this.sendT -= dt) <= 0 && this.online) { this.sendT = SEND_DT; const p = g.player; const intro = g.intro && g.intro.active;
-        const plane = (intro && g.intro.stage === 'plane') || !!(g.film && g.film.on); const firing = p.shots !== this.lastShots; this.lastShots = p.shots;
-        const fl = (p.speed2d > 1 ? 1 : 0) | (p.crouch ? 2 : 0) | (firing ? 4 : 0) | (!p.alive ? 8 : 0) | (plane ? 16 : 0) | (p.inJet && p.inJet.isHeli ? 32 : 0);
-        this.net.set(`${this.base}/s/${this.id}`, `${p.pos.x.toFixed(1)},${(intro ? p.pos.y : p.y).toFixed(1)},${p.pos.z.toFixed(1)},${p.yaw.toFixed(2)},${p.pitch.toFixed(2)},${fl},${Math.max(0, Math.round(p.hp))}`); }
+        const plane = (intro && g.intro.stage === 'plane') || !!(g.film && g.film.on); const v7 = g.mission.br && p.inVehicle ? g.vehicles.indexOf(p.inVehicle) : -1, firing = p.shots !== this.lastShots || (v7 >= 0 && p.mgFiring); this.lastShots = p.shots;
+        const fl = (p.speed2d > 1 ? 1 : 0) | (p.crouch ? 2 : 0) | (firing ? 4 : 0) | (!p.alive ? 8 : 0) | (plane ? 16 : 0) | (p.inJet && p.inJet.isHeli ? 32 : 0) | (v7 >= 0 ? 64 : 0);
+        this.net.set(`${this.base}/s/${this.id}`, `${p.pos.x.toFixed(1)},${(intro ? p.pos.y : p.y).toFixed(1)},${p.pos.z.toFixed(1)},${p.yaw.toFixed(2)},${p.pitch.toFixed(2)},${fl},${Math.max(0, Math.round(p.hp))}${v7 >= 0 ? `,${v7},${p.inVehicle.yaw.toFixed(2)},${p.inVehicle.turretYaw.toFixed(2)}` : ''}`); }
       this.applySnap(dt);
     }
     if (this.isHost) {
@@ -143,17 +147,17 @@ export class MP {
 
   // ---------------- host side ----------------
   hostEvent(ev) {
-    const g = this.game; if (!ev) return;
-    if (ev.t === 'h') { const e = g.enemies.find(u => u.netId === ev.id); if (!e || e.dead) return; const av = this.avatars.get(ev.p); const killed = e.damage(ev.n, av ? av.pos : e.pos, g); if (killed) { if (av) this.toPlayer(ev.p, { t: 'k', id: ev.id, h: ev.hd ? 1 : 0 }); g.hud.kill(e.name, !!ev.hd, 'squad', false, av ? av.name : ''); } }
+    const g = this.game; if (!ev) return; if (g.mission.br && g.mission.event(ev)) return;
+    if (ev.t === 'h') { const e = g.enemies.find(u => u.netId === ev.id); if (!e || e.dead) return; const av = this.avatars.get(ev.p); const killed = e.damage(ev.n, av ? av.pos : e.pos, g); if (killed) { if (av) this.toPlayer(ev.p, { t: 'k', id: ev.id, h: ev.hd ? 1 : 0 }); if (g.mission.br) g.mission.say7(av ? av.name : '대원', e.name); else g.hud.kill(e.name, !!ev.hd, 'squad', false, av ? av.name : ''); } }
     else if (ev.t === 'x') { this.boomBy = ev.p; const p = new THREE.Vector3(+ev.x, +ev.y, +ev.z); g.fx.explosion(p); this.boomBy = ''; if (g.mission.fun) g.mission.fun.boomAt(p, 1.5); sfx.boom(p.distanceTo(g.player.pos)); }
-    else if (ev.t === 'v') { const v = g.vehicles[ev.i]; if (v && !v.dead && v.team === 'enemy') { v.damage(ev.n, g, false); if (v.dead && ev.p) this.toPlayer(ev.p, { t: 'kv', i: ev.i }); } }
+    else if (ev.t === 'v') { const v = g.vehicles[ev.i]; if (v && !v.dead && (v.team === 'enemy' || g.mission.br)) { v.damage(ev.n, g, false); if (v.dead && ev.p) this.toPlayer(ev.p, { t: 'kv', i: ev.i }); } }
   }
   // all players in one text: 6 numbers each (place, view, flags + health); the first number says which list of names it belongs to
   packPl() {
     const L = this.avatarList().filter(a => a.has), ids = L.map(a => a.id).join(); if (!L.length) return null; if (ids !== this.plKey) { this.plKey = ids; this.plVer = ((this.plVer || 0) + 1) & 0x3fff; this.plNew = true; } const c = v => Math.max(-32000, Math.min(32000, Math.round(v))), o = [this.plVer];
-    for (const a of L) o.push(c(a.tgt.x * 8), c(a.tgt.y * 8), c(a.tgt.z * 8), c(Math.atan2(Math.sin(a.tyaw), Math.cos(a.tyaw)) * 1000), c(a.pitch * 1000), (a.flags & 63) | (Math.max(0, Math.min(200, Math.round(a.hp))) << 6)); return packI16(o);
+    for (const a of L) o.push(c(a.tgt.x * 8), c(a.tgt.y * 8), c(a.tgt.z * 8), c(Math.atan2(Math.sin(a.tyaw), Math.cos(a.tyaw)) * 1000), c(a.pitch * 1000), (a.flags & 127) | (Math.max(0, Math.min(200, Math.round(a.hp))) << 7)); return packI16(o);
   }
-  applyPl(s) { const U = unpackI16(s), I = this.plIds; this.plAt = 1; this.plLast = s; if (!I || +I[0] !== U[0]) return; for (let i = 1, k = 1; k + 5 < U.length && i < I.length; i++, k += 6) { const a = this.avatars.get(I[i]); if (a) a.take([U[k] / 8, U[k + 1] / 8, U[k + 2] / 8, U[k + 3] / 1000, U[k + 4] / 1000, U[k + 5] & 63, U[k + 5] >> 6]); } }
+  applyPl(s) { const U = unpackI16(s), I = this.plIds; this.plAt = 1; this.plLast = s; if (!I || +I[0] !== U[0]) return; for (let i = 1, k = 1; k + 5 < U.length && i < I.length; i++, k += 6) { const a = this.avatars.get(I[i]); if (a) a.take([U[k] / 8, U[k + 1] / 8, U[k + 2] / 8, U[k + 3] / 1000, U[k + 4] / 1000, U[k + 5] & 127, U[k + 5] >> 7]); } }
   // soldiers go out per 160 m cell; a player only downloads the 9 cells around them. Cells nobody is close to go out every second time, unchanged ones not at all
   sendSnap() {
     const g = this.game, B = this.base, want = new Set(), out = {}, F = this.focusPts(), odd = (this.snapN = (this.snapN || 0) + 1) & 1, was = this.cellWas || (this.cellWas = {}), near = k => { const [i, j] = k.split('_').map(Number); return F.some(p => Math.hypot(Math.max(i * CELL - p.x, 0, p.x - (i + 1) * CELL), Math.max(j * CELL - p.z, 0, p.z - (j + 1) * CELL)) < NEAR); };
@@ -164,7 +168,7 @@ export class MP {
     const up = {}; let any = false; for (const k of Object.keys(out)) { const s = packI16(out[k]); if (s === was[k] || (odd && was[k] && !near(k))) continue; up[k] = was[k] = s; any = true; } for (const k of this.liveCells) if (!out[k]) { up[k] = null; delete was[k]; any = true; }
     { const s = this.packPl(); if (s && this.plNew) { this.plNew = false; up.pi = this.plVer + ',' + this.plKey; any = true; } if (s && s !== this.plWas) { up.pl = this.plWas = s; any = true; } } this.liveCells = new Set(Object.keys(out));
     if (any) this.net.update(`${B}/snap`, up);
-    const v = []; if (!odd) {
+    const v = []; if (!odd || g.mission.br) {
     for (const x of g.vehicles) v.push(Math.round(x.pos.x * 8), Math.round(x.pos.y * 8), Math.round(x.pos.z * 8), Math.round(Math.atan2(Math.sin(x.yaw || 0), Math.cos(x.yaw || 0)) * 1000), Math.round(Math.atan2(Math.sin(x.turretYaw || 0), Math.cos(x.turretYaw || 0)) * 1000), Math.round(Math.max(0, x.hp)), (x.dead ? 1 : 0) | (x.active ? 2 : 0) | ((x.cd > (x.reload || 4) - 0.3) ? 4 : 0));
     const vs = packI16(v); if (vs !== this.lastVeh) { this.lastVeh = vs; this.net.set(`${B}/veh`, vs); } }
     if (this.booms.length) { this.boomN = (this.boomN || 0) + 1; this.net.set(`${B}/fx`, this.boomN + '|' + this.booms.map(b => `${b[0].toFixed(1)},${b[1].toFixed(1)},${b[2].toFixed(1)},${b[3]}`).join(';')); this.booms = []; }
@@ -176,7 +180,8 @@ export class MP {
   hitVehicle(v, n) { const i = this.game.vehicles.indexOf(v); if (i >= 0) this.toHost({ t: 'v', i, n: +n.toFixed(2), p: this.id }); }
   playerEvent(ev) {
     const g = this.game, p = g.player; if (!ev) return;
-    if (ev.t === 'd') { if (p.alive && !(g.intro && g.intro.active)) p.damage(ev.n, new THREE.Vector3(ev.x, ev.y, ev.z), g); }
+    if (ev.t === 'd') { if (ev.by || ev.bn) g.mission.lastHit = { id: ev.by || '', name: ev.bn || '', t: g.elapsed }; if (p.alive && !(g.intro && g.intro.active)) p.damage(ev.n, new THREE.Vector3(ev.x, ev.y, ev.z), g); }
+    else if (ev.t === 'pk') { p.kills++; g.hud.hitmarker(true, false); sfx.kill(); g.hud.banner('처치!', String(ev.n).replace(/[<>&]/g, '')); }
     else if (ev.t === 'k') { const e = this.puppets.get(ev.id); p.kills++; g.hud.hitmarker(true, !!ev.h); sfx.kill(); g.hud.kill(e ? e.name : '북한군', !!ev.h); }
     else if (ev.t === 'kv') { const v = g.vehicles[ev.i]; p.kills++; g.hud.kill(v ? v.name : '적 차량', false, 'player', true); }
   }
@@ -199,7 +204,7 @@ export class MP {
     // vehicles
     const Vs = this.vsnap; if (Vs) for (let i = 0, k = 0; i + 6 < Vs.length && k < g.vehicles.length; i += 7, k++) {
       const v = g.vehicles[k]; const x = Vs[i] / 8, y = Vs[i + 1] / 8, z = Vs[i + 2] / 8, yaw = Vs[i + 3] / 1000, ty = Vs[i + 4] / 1000, hp = Vs[i + 5], f = Vs[i + 6];
-      if (v.kind !== 'core') { v.pos.x += (x - v.pos.x) * Math.min(1, dt * 6); v.pos.z += (z - v.pos.z) * Math.min(1, dt * 6); let d = yaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * Math.min(1, dt * 6); let dt2 = ty - v.turretYaw; dt2 = Math.atan2(Math.sin(dt2), Math.cos(dt2)); v.turretYaw += dt2 * Math.min(1, dt * 6); if (v.root.visible || f & 2) v.place(); }
+      if (v.kind !== 'core' && !(v.driver && v.driver === g.player)) { v.pos.x += (x - v.pos.x) * Math.min(1, dt * 6); v.pos.z += (z - v.pos.z) * Math.min(1, dt * 6); let d = yaw - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * Math.min(1, dt * 6); let dt2 = ty - v.turretYaw; dt2 = Math.atan2(Math.sin(dt2), Math.cos(dt2)); v.turretYaw += dt2 * Math.min(1, dt * 6); if (v.root.visible || f & 2) v.place(); }
       if (f & 2 && !v.active && v.activate) v.activate();
       if (!v.dead && (f & 1)) { this.applying = true; v.damage(99999, g, false); this.applying = false; } else if (!v.dead && hp < v.hp) v.hp = hp;
       if (f & 4 && !v.dead && v.kind !== 'core' && (v.pfT = (v.pfT || 0) - dt) <= 0 && v.muzzle) { v.pfT = 2; const m = v.muzzle(V()); g.fx.muzzle(m, 2.2); sfx.boom && sfx.boom(m.distanceTo(g.player.pos) / 3); }
@@ -209,7 +214,7 @@ export class MP {
   applyMeta(m) {
     const g = this.game, M = g.mission; this.meta = m; if (M.applyExtra) M.applyExtra(m);
     while (M.cpIndex < m.cp) M.unlockCp(M.cpIndex + 1, false);
-    if (m.done && !this.ended) { this.ended = true; setTimeout(() => g.end(!!m.win), 1500); }
+    if (m.done && !this.ended) { this.ended = true; setTimeout(() => g.end(M.br ? M.winner(m) : !!m.win), 1500); }
   }
   roomClosed(st) { if (this.ended) return; this.ended = true; const g = this.game; g.hud.banner(st === 'end' ? '작전 종료' : '호스트가 방을 닫았어요', '메뉴로 돌아갑니다'); setTimeout(() => location.reload(), 4000); }
 

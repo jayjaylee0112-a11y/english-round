@@ -174,7 +174,7 @@ export class Mission4 extends Mission3 {
     this.cpRi = this.CPS.map(([x, z]) => this.nearestRi({ x, z }));
     // ROK crews: tanks and two gun trucks roll up the route behind the front line; get in any of them with E
     this.allyTanks = ROK_TANKS4.map(([x, z], i) => { const t = makeBattleAbrams(g, V3(x, z), Math.PI, [], `국군 전차 ${i + 1}호 (승무원)`); t.drivable = true; t.hp = t.maxHp = 420; t.reload = 7.0; t.vsTank = 0.5; t.shellDmg = 170; t.bigGun = true; t.speed = 4.2; t.turnRate = 0.8; this.crewed(t); return t; });
-    this.jeeps = JEEPS4.map(([x, z], i) => { const crew = i < 2; const j = makeJeep(g, V3(x, z), Math.PI, crew ? `국군 험비 ${i + 1}호 (승무원)` : `험비 ${i + 1}`, crew); if (crew) this.crewed(j); return j; });
+    this.jeeps = JEEPS4.map(([x, z], i) => { const crew = false; const j = makeJeep(g, V3(x, z), Math.PI, crew ? `국군 험비 ${i + 1}호 (승무원)` : `험비 ${i + 1}`, crew); if (crew) this.crewed(j); return j; });
     // the tank that meets you under the zipline and fights beside you to City Hall Station (a second one for bigger rooms)
     this.escorts = ESCORT4.map(([x, z], i) => this.escortTank(x, z, 2.56, `국군 호위 전차 ${i + 1}호 (승무원)`, i ? -4 : 4, this.CPS[CP.station], () => this.cpIndex < CP.station));
     g.vehicles = [...this.allyTanks, ...this.nkTanks, ...this.jeeps, ...this.escorts, ...this.factories.map(f => f.core)];

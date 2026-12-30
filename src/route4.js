@@ -3,8 +3,9 @@ export const ROUTE4 = [[-396, -2262], [-414, -2224], [-416, -2182], [-432, -2140
 export const FACT4 = [{"team": "enemy", "x": -372, "z": -2336, "name": "북한군 서울 지휘소 (서울시청 앞)", "ri": 0}, {"team": "enemy", "x": 575, "z": -1318, "name": "스푸트니크-S 전파방해 기지 (N서울타워)", "ri": 45}, {"team": "ally", "x": -205, "z": -302, "name": "국군 집결지 (국립중앙박물관)", "ri": 81}];
 export const CPS4 = [[-194, -318, "국립중앙박물관 (착지)"], [-170, -480, "용산 북쪽"], [-123, -688, "후암동 케이블 승강장"], [510, -1284, "N서울타워"], [-518, -1992, "세종대로 (집라인 도착)"], [-414, -2158, "시청역 5번 출구 (북한군 방어선)"], [-418, -2324, "서울광장 (지하 요새 돌파)"]];
 export const NK_TANKS4 = [[-642, -1806], [-542, -1818], [-662, -1896], [-484, -2096], [-426, -2160], [-330, -2194], [-300, -2308], [90, -1554], [-104, -1684], [42, -858]];
-export const ROK_TANKS4 = [[-254, -360], [-158, -366], [-234, -384], [-140, -388]];
-export const JEEPS4 = [[-228, -334], [-206, -336], [-186, -340], [-136, -650], [-486, -2050]];
+// the four tanks and three Humvees at the museum got stuck between the houses right at the start: taken out (v54)
+export const ROK_TANKS4 = [];
+export const JEEPS4 = [[-136, -650], [-486, -2050]];
 export const TOP_RI4 = [45];
 // rides: a cable up Namsan, and the zipline over Sungnyemun to Sejong-daero; the last 200 m to City Hall Station are on foot, next to a tank (ESCORT4). points: [x, z, metres above the ground]
 export const ZIPS4 = [

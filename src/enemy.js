@@ -109,9 +109,9 @@ export class Enemy extends Soldier {
   // choose who to fight: nearest visible hostile (player and/or units of the other team)
   pickTarget(game) {
     const list = game.hostiles ? game.hostiles(this.team) : [game.player];
-    if (list.length === 1 && (this.team === 'enemy' || list[0] !== game.player)) return list[0];
+    if (list.length === 1 && list[0] !== this && (this.team === 'enemy' || list[0] !== game.player)) return list[0];
     const me = this.eye(tmpB).clone(), R = Math.max(75, this.cfg.range || 0); let best = null, near = null, nd = 1e9; const c = []; // sight checks cost: only the 5 nearest get one
-    for (const h of list) { if (!h.alive || h.sleep) continue; const dx = h.pos.x - this.pos.x, dy = h.pos.y - this.pos.y, dz = h.pos.z - this.pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < nd) { nd = d; near = h; } if (d <= R) { h._d = d * (h === game.player || h.isRemote ? 0.85 : 1); c.push(h); } }
+    for (const h of list) { if (!h.alive || h.sleep || h === this) continue; const dx = h.pos.x - this.pos.x, dy = h.pos.y - this.pos.y, dz = h.pos.z - this.pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < nd) { nd = d; near = h; } if (d <= R) { h._d = d * (h === game.player || h.isRemote ? 0.85 : 1); c.push(h); } }
     c.sort((x, y) => x._d - y._d); for (let i = 0; i < c.length && i < 5; i++) if (hasLOS(game.colliders, me, c[i].chest(tmpC))) { best = c[i]; break; }
     if (this.team !== 'enemy') { // allies never fall back to the player: idle on a harmless dummy target
       if (best || near) return best || near;

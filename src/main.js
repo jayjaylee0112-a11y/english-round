@@ -9,6 +9,8 @@ import { Mission4, CLEAR4 } from './mission4.js';
 import { Mission6, lcacGeo } from './mission6.js';
 import { buildIncheon } from './world6.js';
 import { Mission5 } from './mission5.js';
+import { Mission7, Drop7 } from './mission7.js';
+import { buildWaste, wasteSky } from './world7.js';
 import { Opening } from './opening.js';
 import { loadHeroes, faceTick, setHands } from './heroes.js';
 import { buildCamp } from './world5.js';
@@ -66,6 +68,7 @@ class Game {
   constructor() {
     this.settings = settings; this.q = QUALITY[settings.quality];
     this.map = URL_MAP ? +URL_MAP : 4; setMap(this.map);
+    if (this.map === 7) for (const h of document.querySelectorAll('h1')) if (h.lastChild && /서울 탈환/.test(h.lastChild.textContent)) h.lastChild.textContent = '황무지 생존';
     if (this.map === 6) for (const h of document.querySelectorAll('h1')) if (h.lastChild && /서울 탈환/.test(h.lastChild.textContent)) h.lastChild.textContent = '인천 탈환';
     if (this.map === 5) for (const h of document.querySelectorAll('h1')) if (h.lastChild && /서울 탈환/.test(h.lastChild.textContent)) h.lastChild.textContent = '캠프 페이지 탈출';
     for (const a of document.querySelectorAll('#mapPick a')) if (a.getAttribute('href') === '?map=' + this.map) a.style.outline = '2px solid #ffd36a'; this.nvg = false; this.allies = []; this.allUnits = [];
@@ -86,7 +89,7 @@ class Game {
     this.vmCam = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.01, 10);
     addEventListener('resize', () => this.resize());
     // lights
-    const M5 = this.map === 5, M6 = this.map === 6, M3 = this.map >= 3 && !M5 && !M6, M4 = this.map === 4, DUSK = M4 || M5 || M6;
+    const M5 = this.map === 5, M6 = this.map === 6, M7 = this.map === 7, M3 = this.map >= 3 && !M5 && !M6 && !M7, M4 = this.map === 4, DUSK = M4 || M5 || M6;
     this.scene.add(new THREE.HemisphereLight(DUSK ? 0xb6c4e0 : M3 ? 0x8494b8 : 0xdfe8ff, DUSK ? 0x5c6270 : M3 ? 0x24241c : 0x5a5238, DUSK ? 1.75 : M3 ? 1.15 : 1.25));
     const sun = this.sun = new THREE.DirectionalLight(DUSK ? 0xdfe6f6 : M3 ? 0xb4c4ff : 0xfff0d8, DUSK ? 1.55 : M3 ? 1.5 : 2.6); sun.position.set(DUSK ? -50 : 30, DUSK ? 22 : 45, DUSK ? -40 : -55);
     if (q.shadows) { sun.castShadow = true; sun.shadow.mapSize.set(q.shadowSize, q.shadowSize); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; }
@@ -112,6 +115,8 @@ class Game {
       this.colliders = []; this.sky = duskSky(this.scene); this.scene.fog = new THREE.Fog(0x7f8b98, 40, 330); r.toneMappingExposure = 1.35;
       this.cvGltf = await load('carrier.glb'); this.airGltf = await load('air.glb'); setHeliParts(this.airGltf);
       w = this.icn = buildIncheon(this.scene, this.colliders, this.cvGltf, this.airGltf); this.icnBoxes = this.colliders.slice(); this.covers = coverSpots(this.colliders);
+    } else if (M7) { // the wasteland: bright, dusty, wide open
+      this.colliders = []; this.sky = wasteSky(duskSky(this.scene)); this.scene.fog = new THREE.Fog(0xd8c39c, 60, 520); r.toneMappingExposure = 1.05; w = this.waste = buildWaste(this.scene); this.covers = [];
     } else if (M3) { // night, streamed chunks
       this.colliders = []; this.sky = nightSky(this.scene); this.scene.fog = new THREE.Fog(0x141b24, 10, 70); r.toneMappingExposure = 1.3;
       this.chunks = new ChunkManager(this.scene, this.colliders); this.covers = [];
@@ -123,7 +128,7 @@ class Game {
       try { await loadHeroes(); } catch (e) { console.warn('heroes', e); }
       this.story = new Story(this); }
     this.fx = new FX(this.scene); this.fx.addSmoke(w.plumes.slice(0, q.shadows ? 9 : 6));
-    this.assets = await loadAssets(p => { $('loadBar').style.width = Math.round(p * 100) + '%'; }, { lowTanks: this.map >= 2, map3: M3 || M5 || M6 });
+    this.assets = await loadAssets(p => { $('loadBar').style.width = Math.round(p * 100) + '%'; }, { lowTanks: this.map >= 2, map3: M3 || M5 || M6 || M7 });
     if (M3 || M5 || M6) { this.nkMats = []; }
     { const L = k => { const a = []; this.assets.meshes[k].traverse(o => { if (o.isSkinnedMesh) a.push(o.geometry); }); return a; }; if (q.enemyDetail === 'vlo') Soldier.nearGeo = L('lo'); Soldier.fineGeo = L('hi'); setHands(this.assets.meshes); }
     if (this.assets.meshes.xlo) { Soldier.farGeo = []; this.assets.meshes.xlo.traverse(o => { if (o.isSkinnedMesh) Soldier.farGeo.push(o.geometry); }); }
@@ -139,10 +144,11 @@ class Game {
     this.player = new Player(this, this.tplRok, this.assets.clips, this.camera);
     this.hud = new HUD(this);
     if (M6 && this.jetGltf) this.jet = new Jet(this, this.jetGltf, new THREE.Vector3(-1290, 0, 168), Math.PI);
-    this.mission = M6 ? new Mission6(this) : M5 ? new Mission5(this) : M4 ? new Mission4(this) : this.map === 3 ? new Mission3(this) : this.map === 2 ? new Mission2(this) : new Mission(this);
+    this.mission = M7 ? new Mission7(this) : M6 ? new Mission6(this) : M5 ? new Mission5(this) : M4 ? new Mission4(this) : this.map === 3 ? new Mission3(this) : this.map === 2 ? new Mission2(this) : new Mission(this);
     if (M3) { this.intro = new Intro(this); if (M4) { this.intro.dropXZ = [-195, -272]; this.intro.picks = ['m4', 'k13', 'amr', 'rpg', 'magnum']; this.intro.weapons = WEAPONS; this.intro.names = Object.fromEntries(Object.entries(WEAPONS).map(([k, v]) => [k, v.name])); } }
     if (M4) try { setHeliParts(await new GLTFLoader().loadAsync((window.ASSET_URLS && window.ASSET_URLS['air.glb']) || 'assets/air.glb')); } catch (e) { console.warn('air', e); }
-    if (this.map >= 3) this.strike = new Strike(this);
+    if (M7) this.intro = new Drop7(this);
+    if (this.map >= 3 && !M7) this.strike = new Strike(this);
     if (M5 && (!TEST || location.search.includes('cine'))) { this.film = new Opening(this); this.film.done = () => { this.last5 = 0; const p = this.player; if (this.mp && this.mp.isHost) return; if (this.story) this.story.reset(); void p; this.mission.blast(); }; }
     if (M6) { this.intro = new Intro(this); this.intro.skip(); if (!TEST || location.search.includes('cine')) { this.film = new Cine6(this); this.film.done = () => { if (this.mp && this.mp.isHost) return; if (this.story) this.story.reset(); this.mission.sailT = 40; this.hud.banner('인천 앞바다 · 항공모함', '상륙정을 타고 마시안 해변으로 · Operation Incheon'); sfx.objective(); }; } }   // only for the parachute after an ejection
     if (M3 || M5 || M6) { const seen = new Set(); this.tplNk.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); this.nkMats.push(m); m.defines = { ...(m.defines || {}), NVG_HOT: '' }; m.needsUpdate = true; } }); }
@@ -225,15 +231,15 @@ class Game {
   updateFog(dt) {
     { const G = this.mission && this.mission.guide; if (G) G.mesh.material.color.setHex(this.nvg ? 0x747474 : 0xffc83a); }   // the arrows must not shine like a soldier in night vision
     const f = this.scene.fog; if (!f || this.map < 3) return; const p = this.player;
-    let near = this.map === 4 ? 14 : this.map === 5 ? 24 : 10, far = this.map === 4 ? 140 : this.map === 5 ? 380 : this.map === 6 ? (this.player.pos.x < -800 || this.player.aboard ? 560 : 330) : 72; if (this.map === 6) near = 40;
+    let near = this.map === 4 ? 14 : this.map === 5 ? 24 : this.map === 7 ? 90 : 10, far = this.map === 7 ? 520 : this.map === 4 ? 140 : this.map === 5 ? 380 : this.map === 6 ? (this.player.pos.x < -800 || this.player.aboard ? 560 : 330) : 72; if (this.map === 6) near = 40;
     if (p.inJet) { const a = p.pos.y - heightAt(p.pos.x, p.pos.z); near = 90; far = Math.max(450, a * 2.6 + 450); if (p.inJet.isHeli) { near = 60; far = 420 + a * 2; } }
-    else if (this.intro && this.intro.active && this.intro.stage !== 'plane') { const a = this.player.pos.y - heightAt(this.player.pos.x, this.player.pos.z); near = Math.min(260, 40 + a * 0.4); far = Math.max(this.map === 4 ? 260 : 160, a * 3.4 + 300); }
+    else if (this.intro && this.intro.active && this.intro.stage !== 'plane') { const a = this.player.pos.y - heightAt(this.player.pos.x, this.player.pos.z); near = Math.min(260, 40 + a * 0.4); far = this.map === 7 ? 520 + a * 1.7 : Math.max(this.map === 4 ? 260 : 160, a * 3.4 + 300); }
     else { if (this.nvg) { near = 22; far = this.map === 4 ? 210 : this.map === 6 ? 300 : 150; } if (p.ads && p.wdef && p.wdef.scope && !p.inVehicle) { near *= 2.2; far *= 3.2; } if (p.inVehicle && p.tankZoom > 0.5) far *= 1.6; }
     const k = Math.min(1, dt * 4); f.near += (near - f.near) * k; f.far += (far - f.far) * k;
   }
   pause() { if (this.state !== 'play') return; if (this.mp) { this.menuOpen = true; input.unlock(); $('pause').classList.remove('hidden'); return; }   // the war goes on without you: only the controls stop
     this.state = 'pause'; input.unlock(); setJet(0); setWind(0); setEngine(0); stopVoice(); setRotor(0); if (this.intro && this.intro.cine) this.intro.cine.pause(); if (this.film) this.film.pause(); $('pause').classList.remove('hidden'); }
-  onKill(en, head, by = 'player') { this.hud.kill(en.name, head, by); if (by === 'player') this.killStreak(en); }
+  onKill(en, head, by = 'player') { this.hud.kill(en.name, head, by); if (by === 'player' && !this.mission.br) this.killStreak(en); }
   // quick kills in a row are rewarded: ammo, a grenade, fresh shields
   killStreak(en) {
     const t = this.elapsed; this.streak = t - (this.streakT ?? -99) < 5 ? (this.streak || 0) + 1 : 1; this.streakT = t; const p = this.player, n = this.streak;
@@ -253,15 +259,15 @@ class Game {
     // breath in the cold air
     if (this.snow && p.alive && !p.underground && !p.zip && (this.breathT = (this.breathT || 0) - 0.25) <= 0) { this.breathT = p.sprint ? 1.5 : 3.2; const f = p.forward(); this.fx.sprite(this.fx.smokeTex, p.eye().addScaledVector(f, 0.75).add(new THREE.Vector3(0, -0.2, 0)), 0.16, 0.9, { fade: 0.2, grow: 0.5, rise: 0.25 }); }
   }
-  onUnitKilled(victim, killer) { this.hud.squadGun = killer && killer.side === 'miller' ? '기관총' : '소총';
+  onUnitKilled(victim, killer) { if (this.mission.br) { this.mission.onUnitKilled(victim, killer); return; } this.hud.squadGun = killer && killer.side === 'miller' ? '기관총' : '소총';
     if (victim.team === 'enemy') this.hud.kill(victim.name, false, 'squad', false, killer && killer.name);
     else this.hud.kill(victim.name, false, 'foe', false, killer && killer.name);
   }
-  onVehicleDestroyed(v, byPlayer) {
+  onVehicleDestroyed(v, byPlayer) { if (this.mission.br) { this.hud.toast(v.name + ' 파괴!'); return; }
     if (v.team === 'ally') { this.hud.kill(v.name, false, 'foe', true, '적 전차 T-90'); this.hud.toast(v.name + ' 격파당함!'); return; }
     this.hud.kill(v.name, false, byPlayer ? (this.player.inVehicle ? 'tank' : 'player') : 'ally', true); if (byPlayer) this.player.kills++; }
   // who a soldier of `team` may shoot at
-  hostiles(team) { // rebuilt once per frame, shared by every soldier
+  hostiles(team) { if (this.mission.br) return this.mission.hostiles(); // rebuilt once per frame, shared by every soldier
     if (this.hosF !== this.frameNo) { this.hosF = this.frameNo; const l = this.allies.filter(a => a.alive && !a.sleep); if (this.player.alive && !this.player.inJet) l.push(this.player); if (this.mp && this.mp.isHost) l.push(...this.mp.targets());
       this.hosE = l.length ? l : [this.player]; this.hosA = this.enemies.filter(e => !e.dead && !e.sleep && e.active !== false); }
     return team === 'enemy' ? this.hosE : this.hosA; }
@@ -269,7 +275,7 @@ class Game {
   fireRocket(a, b, c) { this.mission.fireRocket(a, b, c); }
   splash(...a) { this.mission.splash(...a); }
   enemyShot(...a) { this.mission.enemyShot(...a); }
-  onPlayerDeath() { if (this.strike) this.strike.deaths++;
+  onPlayerDeath() { if (this.strike) this.strike.deaths++; if (this.mission.br) { this.mission.onDeath(); return; }
     if (this.mp && this.mp.isClient) { this.hud.banner('전사했습니다', '5초 뒤 최근 체크포인트에서 재투입'); return; }   // MP.update counts the 5 seconds
     this.later(() => this.end(false), 1800); }
   // multiplayer: called by the lobby when the host presses start
@@ -284,9 +290,9 @@ class Game {
   end(win) {
     if (this.state !== 'play') return; this.state = 'end'; input.unlock(); setJet(0); setWind(0); this.menuOpen = false; $('pause').classList.add('hidden');
     const p = this.player, acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
-    $('endTitle').textContent = win ? (this.map === 6 ? '인천 탈환 성공!' : this.map === 5 ? '캠프 페이지 탈출 성공!' : this.map === 4 ? '서울 탈환 성공!' : this.map === 3 ? '북한군 공장 전부 파괴!' : this.map === 2 ? '351고지 점령!' : '구역 확보!') : (this.map >= 3 && this.mission.done ? '기지 함락' : '전사했습니다'); $('endTitle').className = win ? 'win' : 'lose';
+    $('endTitle').textContent = this.mission.br ? (this.mp && this.mp.isHost ? '게임 끝' : win ? '최후의 생존자! 1위' : `${this.mission.rank || 2}위`) : win ? (this.map === 6 ? '인천 탈환 성공!' : this.map === 5 ? '캠프 페이지 탈출 성공!' : this.map === 4 ? '서울 탈환 성공!' : this.map === 3 ? '북한군 공장 전부 파괴!' : this.map === 2 ? '351고지 점령!' : '구역 확보!') : (this.map >= 3 && this.mission.done ? '기지 함락' : '전사했습니다'); $('endTitle').className = win ? 'win' : 'lose';
     $('endStats').innerHTML = `<div><span>처치</span><b>${p.kills}</b></div><div><span>헤드샷</span><b>${p.heads}</b></div><div><span>명중률</span><b>${acc}%</b></div><div><span>시간</span><b>${Math.floor(this.elapsed / 60)}:${String(Math.floor(this.elapsed % 60)).padStart(2, '0')}</b></div>` + (this.strike ? this.strike.result(win) : '');
-    $('btnCheckpoint').classList.toggle('hidden', win || !!this.mp); if (this.mp) $('btnAgain').textContent = '메뉴로 (방 나가기)'; $('end').classList.remove('hidden');
+    $('btnCheckpoint').classList.toggle('hidden', win || !!this.mp || !!this.mission.br); if (this.mp) $('btnAgain').textContent = '메뉴로 (방 나가기)'; $('end').classList.remove('hidden');
   }
 
   throwGrenade(from, target, byPlayer, vel, team = 'enemy') {
@@ -338,7 +344,7 @@ class Game {
       if (intro) { intro.update(dt, inp); if (intro.stage === 'plane') { this.fx.update(dt); return; } }
       else if (this.mp && this.mp.isHost) this.mp.spectate(dt, inp);
       else {
-        if (this.map >= 3 && inp.chute) this.setNvg(!this.nvg);
+        if (this.map >= 3 && this.map < 7 && inp.chute) this.setNvg(!this.nvg);
         if (this.daze > 0) inp = { ...inp, mz: this.daze > 1.1 ? 0 : inp.mz, mx: this.daze > 1.1 ? 0 : inp.mx, sprint: false, fire: this.daze > 1.4 ? false : inp.fire };
         this.player.update(dt, inp); if (this.daze > 0) this.dazeStep(dt);
       }
@@ -456,10 +462,11 @@ if (game.map === 2) {
 }
 if (game.map === 4) document.querySelector('#menu .sub').innerHTML = 'C-17에서 국립중앙박물관으로 강하! 고도 250 m에서 <b>/</b> 키로 낙하산을 펴세요. 착지하면 북한군 100명이 밀려옵니다. 막아낸 뒤 용산 → 케이블 → N서울타워 → 집라인 → 시청역 지하 요새 → 서울광장으로 진격해 <b>북한군 지휘소 코어 2개</b>를 모두 파괴하면 승리. 바닥의 노란 화살표가 길을 알려줘요.';
 if (game.map === 6) document.querySelector('#menu .sub').innerHTML = '항공모함에서 출발! <b>상륙정(LCAC)</b>을 타고 마시안 해변에 상륙하거나(ASSAULT 1), <b>헬기</b>로 공항고속도로에 내려 적 전차를 빼앗으세요(ASSAULT 3). 갑판의 <b>KF-16</b>도 탈 수 있어요. 레이더 기지나 톨게이트를 점령한 뒤 <b>제1여객터미널(Main Base)</b>의 코어를 부수고 60초 동안 지키면 승리. 적을 14명 처치하면 <b>Y</b>로 공중 지원!';
+if (game.map === 7) document.querySelector('#menu .sub').innerHTML = '가로세로 3 km 황무지에서 <b>마지막 한 명</b>이 될 때까지 살아남으세요! 권총 한 자루만 들고 랜덤한 곳에 낙하산으로 떨어져요. 폐허에서 총·탄약과 <b>회복(U) · 신속(I) · 힘(O)</b> 물약을 찾고, 세워진 전차와 험비를 <b>Z</b>로 타세요. 파란 <b>자기장</b>이 점점 좁아지니 지도(<b>N</b>: 크게)의 하얀 원 안으로! 체력은 저절로 거의 안 차요. 멀티플레이로 친구들과 싸우거나, 혼자 봇 29명과 연습할 수 있어요.';
 if (game.map === 5) document.querySelector('#menu .sub').innerHTML = '강원도 양구, 캠프 페이지. 오프닝 영상이 끝나는 바로 그 자리에서 시작! <b>분대원 5명(강태훈·밀러·박도현·이준호·최민재)</b>과 함께 사격선에서 북한군 대군을 막고, 방어선이 무너지면 <b>헬기 활주로</b>까지 후퇴하세요. 45초를 버티면 헬기가 옵니다. 헬기 옆에서 <b>Z</b>로 탑승하면 탈출 성공. 총알이 많이 날아오면 <b>V</b>로 방패를 세우고 <b>C</b>로 앉으세요.';
 setupTouch(game, input, settings, saveSettings, initAudio);
 $('btnStart').onclick = () => game.start();
-const lobby = setupLobby(game); { const b = document.createElement('button'); b.className = 'btn'; b.id = 'btnMp'; b.style.background = '#2b6cb0'; b.style.marginLeft = '10px'; b.textContent = '멀티플레이 ▶'; $('btnStart').after(b); b.onclick = () => { if (game.map < 4) { alert('멀티플레이는 캠프 페이지 · 서울 탈환 · 인천 탈환 맵에서 돼요'); return; } lobby.open(); }; }
+const lobby = setupLobby(game); { const b = document.createElement('button'); b.className = 'btn'; b.id = 'btnMp'; b.style.background = '#2b6cb0'; b.style.marginLeft = '10px'; b.textContent = '멀티플레이 ▶'; $('btnStart').after(b); b.onclick = () => { if (game.map < 4) { alert('멀티플레이는 캠프 페이지 · 서울 탈환 · 인천 탈환 · 황무지 생존 맵에서 돼요'); return; } lobby.open(); }; }
 $('btnResume').onclick = () => { $('pause').classList.add('hidden'); if (game.menuOpen) { game.menuOpen = false; input.lock(); return; } game.state = 'play'; input.lock(); };
 $('btnRestart').onclick = () => { if (game.mp) { location.reload(); return; } game.resetLevel(); game.start(); };
 $('btnCheckpoint').onclick = () => game.continueFromCheckpoint();

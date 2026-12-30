@@ -84,7 +84,7 @@ export async function createRoom(net, name, map = 4) {
 export const MAX_PLAYERS = 26;
 export async function joinRoom(net, code, name, map = 4) {
   const st = await net.get(`rooms/${code}/state`); if (!st) throw new Error('그 번호의 방이 없어요'); if (st !== 'lobby' && st !== 'play') throw new Error('이미 끝난 방이에요');   // joining (or coming back) in the middle of a battle is fine
-  const rm = await net.get(`rooms/${code}/map`); if (rm && rm !== map) { const e = new Error('다른 맵의 방이에요'); e.map = rm; throw e; }
+  const rm = await net.get(`rooms/${code}/map`); if (rm === 7 && map === 7 && st === 'play') throw new Error('이미 시작한 생존 게임이에요 — 다음 판을 기다려요'); if (rm && rm !== map) { const e = new Error('다른 맵의 방이에요'); e.map = rm; throw e; }
   const players = (await net.get(`rooms/${code}/players`)) || {}; if (Object.keys(players).length >= MAX_PLAYERS) throw new Error('방이 꽉 찼어요 (최대 ' + MAX_PLAYERS + '명)');
   const id = 'p' + rid(); const n1 = Object.values(players).filter(p => p.team === 1).length, n2 = Object.values(players).length - n1;
   await net.set(`rooms/${code}/players/${id}`, { n: cleanName(name), team: n1 <= n2 ? 1 : 2 }); net.removeOnDisconnect(`rooms/${code}/players/${id}`); net.removeOnDisconnect(`rooms/${code}/s/${id}`);

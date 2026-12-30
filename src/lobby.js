@@ -41,7 +41,7 @@ export function setupLobby(game) {
   const q = s => el.querySelector(s), saved = () => { try { return localStorage.getItem('mpName') || ''; } catch (e) { return ''; } };
 
   function home(err = '') {
-    show(`<h2>Operation: Homecoming</h2><div class="muted">${game.map === 5 ? '캠프 페이지 탈출' : game.map === 6 ? '인천 탈환 작전' : '서울 탈환 작전'} · 분대당 13명<br>호스트(지휘관)는 방을 만들고 전투를 지켜봐요. 대원들은 방 번호로 합류해요.</div>
+    show(`<h2>Operation: Homecoming</h2><div class="muted">${game.map === 7 ? '황무지 생존 (모두가 적)' : game.map === 5 ? '캠프 페이지 탈출' : game.map === 6 ? '인천 탈환 작전' : '서울 탈환 작전'} · 분대당 13명<br>호스트(지휘관)는 방을 만들고 전투를 지켜봐요. 대원들은 방 번호로 합류해요.</div>
       <div class="row"><input id="lbName" maxlength="12" placeholder="이름" value="${esc(saved())}"></div>
       <div class="row"><button id="lbCreate">방 만들기 (호스트 · 관전)</button></div>
       <div class="row"><input id="lbCode" maxlength="4" inputmode="numeric" placeholder="방 번호 4자리"><button class="blue" id="lbJoin">참가하기</button></div>

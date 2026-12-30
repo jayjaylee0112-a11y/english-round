@@ -28,7 +28,10 @@ with sync_playwright() as p:
     pic = lambda n: pg.screenshot(path=f'shots/touch_{W}_{mp}_{n}.png')
     pg.goto(f'http://127.0.0.1:{port}/index.html?map={mp}'); pg.wait_for_function('window.__game&&__game.state==="menu"', timeout=120000)
     ok('on by itself on a phone', J('document.body.classList.contains("touch")')); pic('menu')
-    pg.locator('#btnStart').tap(); wait(1.5); pic('film'); tap('#tcSkip'); wait(3.5)
+    pg.locator('#btnStart').tap(); wait(1.5); pic('film')
+    if mp == 7:   # no film: out of the sky, parachute button, then on foot
+        press('낙하산'); ok('parachute opens', J('__game.intro.stage') == 'chute'); pic('chute'); J('()=>{const g=__game;for(let i=0;i<300&&g.intro.active;i++)__test.step(30);const p=g.player;p.pos.set(-700,0,120);p.y=p.pos.y=g.heightAt(-700,120);p.yaw=0;p.pitch=0;p.inv[1]={type:"m4",mag:30,reserve:120};p.cur=1;p.loadCur();g.mission.refresh(true)}')
+    else: tap('#tcSkip'); wait(3.5)
     if mp == 4: J('''(()=>{const g=__game; g.intro.skip(); const p=g.player; p.pos.set(-195,0,-318); p.y=p.pos.y=g.heightAt(-195,-318); p.inv[1]={type:'m4',mag:30,reserve:120}; p.cur=1; p.loadCur(); p.yaw=0; g.chunks.update(-195,-318,true);})()''')
     J('()=>{const g=__game,p=g.player; g.daze=0; setInterval(()=>{p.hp=100;p.protectT=9},100)}'); wait(1); pic('play')
     G = '(()=>{const p=__game.player;return [p.pos.x,p.pos.z,p.yaw,p.pitch,p.mag,p.sprint,p.speed2d]})()'
@@ -46,10 +49,13 @@ with sync_playwright() as p:
     J('()=>{const p=__game.player;p.yaw+=Math.PI}'); wait(.2); s = J('__game.player.shields'); press('방패'); ok('shield', J('__game.player.shields') == s - 1); J('__game.player.grenades=2'); wait(.2); s = J('__game.player.grenades'); press('수류탄'); g1 = J('[__game.player.grenades,__game.player.reloading,__game.player.grenadeCd]'); ok(f'grenade {s} {g1}', g1[0] == s - 1)
     m = key('점프'); dn(7, *m); up(7); hi = 0
     for k in range(8): hi = max(hi, J('__game.player.airborne?1:0')); wait(.05)
-    ok('short tap jumps', hi); wait(.6); press('야투경'); ok('night vision', J('__game.nvg')); pic('nvg'); press('야투경'); ok('night vision off', not J('__game.nvg'))
+    ok('short tap jumps', hi); wait(.6)
+    if mp == 7:
+        ok('no useless buttons', not key('야투경') and not key('공중')); J('__game.mission.bag.speed=__game.mission.bag.power=1'); wait(.4); tap('.brP', 1); tap('.brP', 2); ok('potion buttons', J('__game.mission.fx.speed') > 20 and J('__game.mission.fx.power') > 20); tap('#brMap'); ok('map opens', J('document.getElementById("br").className') == 'big'); pic('map'); tap('#brMap'); ok('map closes', J('document.getElementById("br").className') == '')
+    else: press('야투경'); ok('night vision', J('__game.nvg')); pic('nvg'); press('야투경'); ok('night vision off', not J('__game.nvg'))
     J('()=>{const p=__game.player;p.saveCur();p.inv[3]={type:"ak",mag:30,reserve:60}}'); wait(.3); tap('#hotbar .hs:not(.empty)', J('__game.player.inv.slice(0,3).filter(Boolean).length')); ok('weapon slot', J('__game.player.cur') == 3); ok('AK sight button', bool(key('배율')))
     tap('#tcTop button', 0); ok('bag', J('__game.hud.invOpen')); pic('bag'); m = mid('#invGrid .ic', 0); dn(7, *m); up(7); wait(.4); ok('choose in the bag', J('__game.player.cur') == 0); tap('#tcBag .x'); ok('bag closed', not J('__game.hud.invOpen'))
-    J('__game.strike.n=14'); wait(.3); press('공중'); print('  air strike left', J('__game.strike.n'))
+    if mp != 7: J('__game.strike.n=14'); wait(.3); press('공중'); print('  air strike left', J('__game.strike.n'))
     tap('#tcTop button', 1); ok('pause', J('__game.state') == 'pause'); pic('pause'); pg.locator('#pause .tcToggle').tap(); wait(.2); ok('switched off', not J('document.body.classList.contains("touch")')); pg.locator('#btnResume').tap(); wait(.6); pic('off'); ok('switch back on', bool(mid('#tcMini'))); print('  under the finger', J('([x,y])=>{const e=document.elementFromPoint(x,y);return [e&&(e.id||e.tagName),x,y,innerWidth,innerHeight,!!document.fullscreenElement,visualViewport.scale,visualViewport.offsetLeft]}', mid('#tcMini'))); tap('#tcMini'); wait(.3); ok('on again', J('document.body.classList.contains("tcPlay")'))
     pg.keyboard.press('m'); wait(.3); ok('M key off', not J('document.body.classList.contains("touch")')); pg.keyboard.press('m'); wait(.3)
     pg.set_viewport_size({'width': H, 'height': W}); wait(.6); ok('upright: asks to turn', J('getComputedStyle(document.getElementById("tcTurn")).display') == 'flex'); pic('turn'); pg.set_viewport_size({'width': W, 'height': H}); wait(.5)
