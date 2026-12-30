@@ -52,6 +52,8 @@ export const WEAPONS = {
   ak: { name: 'AK-Ø', short: 'AK-Ø', mag: 35, rof: 0.075, dmg: 42, hip: 1.7, adsS: 0.4, recoil: 0.011, reload: 1.9, maxRes: 245, scopeable: true },
   akS: { name: 'AK-Ø (조준경)', short: 'AK-Ø', mag: 35, rof: 0.16, dmg: 62, head: 120, hip: 2.4, adsS: 0.04, recoil: 0.02, reload: 1.9, maxRes: 245, scope: true, scopeable: true },
   ar15: { name: 'AR-15', short: 'AR', mag: 30, rof: 0.085, dmg: 39, hip: 1.4, adsS: 0.28, recoil: 0.0075, reload: 2.2, maxRes: 240 },   // rare, a little stronger than the M4
+  // AR-INF: the best rifle of the game and the hardest to find. Steadier, faster to reload and harder hitting than AR-15 and AK-Ø, forty rounds
+  arinf: { name: 'AR-INF', short: 'INF', mag: 40, rof: 0.07, dmg: 46, hip: 1.1, adsS: 0.18, recoil: 0.0055, reload: 1.7, maxRes: 240 },
   m249: { name: 'M249', short: 'M249', mag: 100, rof: 0.07, dmg: 40, hip: 2.6, adsS: 0.8, recoil: 0.008, reload: 4.5, maxRes: 300, veh: 1 },
   ci789: { name: 'Ci-789', short: 'Ci-789', mag: 150, rof: 0.065, dmg: 40, hip: 2.2, adsS: 0.7, recoil: 0.007, reload: 4.0, maxRes: 450, veh: 1 },   // NK MG: more rounds, lighter, tough
   k13: { name: 'K-13 기관총', short: 'K-13', mag: 100, rof: 0.085, dmg: 52, hip: 2.9, adsS: 0.85, recoil: 0.011, reload: 5.0, maxRes: 300, veh: 1.3 },   // ROK MG: clunkier, hits harder
@@ -59,7 +61,7 @@ export const WEAPONS = {
   magnum: { name: '.357 매그넘', short: '357', mag: 6, rof: 0.32, dmg: 60, hip: 1.2, adsS: 0.3, recoil: 0.03, reload: 2.8, maxRes: 48, semi: true },
   rpg: { name: 'RPG-7', short: 'RPG', mag: 1, maxRes: 6 },
 };
-const GUN_KINDS = ['m4', 'ak', 'ar15', 'm249', 'ci789', 'k13', 'amr', 'magnum'];
+const GUN_KINDS = ['m4', 'ak', 'ar15', 'arinf', 'm249', 'ci789', 'k13', 'amr', 'magnum'];
 
 export class Player {
   constructor(game, template, clips, camera) {
@@ -148,7 +150,7 @@ export class Player {
   dropCurrent() {
     const w = this.inv[this.cur]; if (!w) return; if (this.inv.filter(Boolean).length <= 1) { this.game.hud.toast('마지막 무기는 버릴 수 없어요'); return; }
     this.saveCur(); this.inv[this.cur] = null; const f = this.forward(); f.y = 0; f.normalize();
-    { const at = this.pos.clone().addScaledVector(f, 1.2); if (this.game.mission) { const t = rayWorld(this.game.colliders, V().set(this.pos.x, this.y + 0.5, this.pos.z), f, 1.3); if (t >= 0) at.copy(this.pos).addScaledVector(f, Math.max(0, t - 0.3)); this.game.mission.spawnDrop({ ...w, atY: groundAt(at.x, at.z, this.y + 0.3) }, at); } }
+    { const at = this.pos.clone().addScaledVector(f, 1.2); if (this.game.mission) { const t = rayWorld(this.game.colliders, V().set(this.pos.x, this.y + 0.5, this.pos.z), f, 1.3); if (t >= 0) at.copy(this.pos).addScaledVector(f, Math.max(0, t - 0.3)); this.game.mission.spawnDrop({ ...w, used: true, atY: groundAt(at.x, at.z, this.y + 0.3) }, at); } }
     const next = this.inv.findIndex(Boolean); this.cur = next; this.reloading = 0; this.rpgReload = 0; this.loadCur(); this.switchT = 0.45;
   }
   calibrateViewmodel() {
@@ -353,7 +355,7 @@ export class Player {
     // effects
     const mw = this.vmMuzzleWorld(); game.fx.tracer(mw, hitPos); game.fx.light.position.copy(e); game.fx.light.intensity = 3; game.fx.lightT = 0.04;
     this.flashT = 0.045; this.flash.material.rotation = Math.random() * 6.28;
-    if (this.weapon === 'ak') sfx.ak(4, 0); else if (this.weapon === 'amr') sfx.sniper(); else if (this.weapon === 'magnum') sfx.pistol(); else sfx.m4();
+    if (this.weapon === 'ak') sfx.ak(4, 0); else if (this.weapon === 'arinf') sfx.arinf(); else if (this.weapon === 'amr') sfx.sniper(); else if (this.weapon === 'magnum') sfx.pistol(); else sfx.m4();
     if (W.scope) game.shake = Math.max(game.shake, 0.15);
     this.recoil = 1; this.kick = 1; this.spreadK = Math.min(1, this.spreadK + 0.18);
     this.pitch += W.recoil * (this.ads ? 0.7 : 1) * (0.8 + Math.random() * 0.4); this.yaw += (Math.random() - 0.5) * 0.006;

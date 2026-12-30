@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { weld } from './crowd.js';
+import { INF, arinfGeometry } from './arinf.js';
 
 export const toonRamp = (() => {
   const t = new THREE.DataTexture(new Uint8Array([105, 105, 105, 255, 180, 180, 180, 255, 255, 255, 255, 255]), 3, 1);
@@ -17,7 +19,8 @@ export const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, g
 export const GUNS = {
   m4: { file: 'm4.glb', scale: 100, grip: [-0.165, -0.03, 0], flip: false, h: 8.2, muzzle: 53, sight: [15.5, 9.5], name: 'M4A1' },
   ak: { file: 'ak.glb', scale: 1, grip: [19.2, 4.4, 0], flip: true, h: 6.6, muzzle: 64, sight: [10.2, 30], name: 'AK-Ø' },
-  ar15: { file: 'ar15.glb', scale: 100, grip: [-0.212, -0.046, 0], flip: false, h: 8.3, muzzle: 67, sight: [16.6, 44], name: 'AR-15', color: 0x26282b },
+  ar15: { file: 'ar15.glb', scale: 100, grip: [-0.212, -0.046, 0], flip: false, h: 8.3, muzzle: 67, sight: [16.6, 44], name: 'AR-15', color: 0x26282b, half: true },
+  arinf: { make: arinfGeometry, scale: 1, grip: [0, 0, 0], h: INF.h, muzzle: INF.muzzle, sight: INF.sight, name: 'AR-INF' },   // built in arinf.js, no file to load
   m249: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'M249', color: 0x303234 },
   ci789: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'Ci-789', color: 0x2b2522 },
   k13: { file: 'm249.glb', scale: 100, grip: [0.177, -0.052, 0], flip: true, h: 11.4, muzzle: 70, sight: [17, 52], name: 'K-13', color: 0x46513a },
@@ -102,8 +105,19 @@ function toonify(root, tint) {
   });
 }
 
-export function gunModel(assets, kind, low = false) {
-  const spec = GUNS[kind];
+export function gunModel(assets, kind, low = false, own = false) {   // own: with materials of its own (the rifles of the North Koreans shine in night vision, a gun on the floor does not)
+  const spec = GUNS[kind], C = assets.gunCache || (assets.gunCache = {}), key = kind + (low ? '_lo' : ''), merged = new THREE.Group();
+  if (!C[key]) C[key] = gunParts(assets, kind, low, spec); for (const [geo, mat] of C[key]) { const m = new THREE.Mesh(geo, own ? Object.assign(mat.clone(), { defines: { ...mat.defines } }) : mat); m.castShadow = true; merged.add(m); }
+  merged.position.set(-spec.grip[0], -spec.grip[1], -spec.grip[2]);
+  const inner = new THREE.Group(); inner.add(merged); inner.scale.setScalar(spec.scale);
+  inner.rotation.y = spec.make ? 0 : spec.flip ? Math.PI / 2 : -Math.PI / 2;
+  const outer = new THREE.Group(); outer.add(inner);
+  outer.userData = { h: spec.h, muzzle: spec.muzzle, kind, name: spec.name, sight: spec.sight };
+  return outer; // local space (cm): +Z = barrel, +Y = up, origin = grip
+}
+// the pieces of a gun, made once per kind and then shared: [geometry, material]
+function gunParts(assets, kind, low, spec) {
+  if (spec.make) return [[weld(spec.make(low)), toon(0xffffff, { vertexColors: true, gradientMap: softRamp })]];
   const g = (low && assets.gunScenes[kind + '_lo'] || assets.gunScenes[kind]).clone(true);
   const metal = toon(0x2a2c30), metal2 = toon(0x3e4248), wood = toon(0x8a4f26), mats = {};
   const woodParts = /Foregrip|Stock_low|StockButt|Grip_low/;
@@ -117,14 +131,13 @@ export function gunModel(assets, kind, low = false) {
   if (low && groups.size > 1) { // a soldier's gun is one mesh with painted corners instead of one mesh per colour: one draw call less for everybody on the field
     const all = []; for (const [mat, geos] of groups) for (const geo of geos) { const n = geo.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) mat.color.toArray(c, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); all.push(geo); }
     groups.clear(); groups.set(toon(0xffffff, { vertexColors: true, gradientMap: softRamp }), all); }
-  const merged = new THREE.Group();
-  for (const [mat, geos] of groups) { const mg = mergeGeometries(geos); if (!mg.attributes.normal) mg.computeVertexNormals(); const m = new THREE.Mesh(mg, mat); m.castShadow = true; merged.add(m); }
-  merged.position.set(-spec.grip[0], -spec.grip[1], -spec.grip[2]);
-  const inner = new THREE.Group(); inner.add(merged); inner.scale.setScalar(spec.scale);
-  inner.rotation.y = spec.flip ? Math.PI / 2 : -Math.PI / 2;
-  const outer = new THREE.Group(); outer.add(inner);
-  outer.userData = { h: spec.h, muzzle: spec.muzzle, kind, name: spec.name, sight: spec.sight };
-  return outer; // local space (cm): +Z = barrel, +Y = up, origin = grip
+  return [...groups].map(([mat, geos]) => { const mg = mergeGeometries(geos); if (!mg.attributes.normal) mg.computeVertexNormals(); return [weld(spec.half ? otherHalf(mg) : mg), mat]; });
+}
+// the file of the AR-15 holds only its right side (whoever made it mirrored the rest in his own program): every triangle without a twin gets one
+function otherHalf(g) {
+  const P = g.attributes.position, n = P.count, key = (i, s) => { let x = 0, y = 0, z = 0; for (let k = 0; k < 3; k++) { x += P.getX(i + k); y += P.getY(i + k); z += P.getZ(i + k); } return Math.round(x * 3000) + ',' + Math.round(y * 3000) + ',' + Math.round(z * 3000) * s; }, have = new Set(), add = []; for (let i = 0; i < n; i += 3) have.add(key(i, 1)); for (let i = 0; i < n; i += 3) if (!have.has(key(i, -1))) add.push(i);
+  for (const [k, a] of Object.entries(g.attributes)) { const s = a.itemSize, b = new Float32Array((n + add.length * 3) * s); for (let i = 0; i < n; i++) for (let j = 0; j < s; j++) b[i * s + j] = a.getComponent(i, j); let o = n * s; for (const i of add) for (const v of [0, 2, 1]) for (let j = 0; j < s; j++) b[o++] = a.getComponent(i + v, j) * (j === 2 && k !== 'color' ? -1 : 1); g.setAttribute(k, new THREE.BufferAttribute(b, s)); }
+  return g;
 }
 
 function palm(root, side) {
@@ -168,7 +181,7 @@ export function buildTemplate(assets, side, detail, lowGun = false) {
   else if (side === 'us') attachPatch(root, 1, drawUsFlag(), 4.6, false);
   else { attachPatch(root, 1, roundEmblem(assets.emblemImg), 7.5, true); attachPatch(root, -1, drawNkFlag(), 3.6, false); }
   const R = palm(root, 'Right'), L = palm(root, 'Left');
-  const rifle = gunModel(assets, side === 'nk' ? 'ak' : side === 'us' ? 'ar15' : 'm4', lowGun); const h = rifle.userData.h;
+  const rifle = gunModel(assets, side === 'nk' ? 'ak' : side === 'us' ? 'ar15' : 'm4', lowGun, true); const h = rifle.userData.h;
   let up = new THREE.Vector3(0, 1, 0); const f = new THREE.Vector3();
   for (let i = 0; i < 4; i++) { f.copy(L).sub(R.clone().addScaledVector(up, h - 3)).normalize(); const sd = new THREE.Vector3().crossVectors(up, f).normalize(); up = new THREE.Vector3().crossVectors(f, sd); }
   const sd = new THREE.Vector3().crossVectors(up, f).normalize();

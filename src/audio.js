@@ -67,6 +67,7 @@ export function setEngine(level, rate = 1, pan = 0) {
 }
 export const sfx = {
   m4() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.16, 3200, 0.7, 0.55); noise(t, 0.35, 700, 0.5, 0.35); thump(t, 140, 45, 0.18, 0.5); },
+  arinf() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.09, 4600, 0.8, 0.5); noise(t, 0.3, 1000, 0.5, 0.34); thump(t, 175, 52, 0.15, 0.52); noise(t + 0.045, 0.03, 5200, 5, 0.1, 'bandpass'); },   // sharper and shorter than the M4, and as loud
   ak(dist = 20, pan = 0) { if (!ok() || (dist > 6 && !budget())) return; const t = ctx.currentTime; const k = Math.max(0.06, 1 - dist / 90);
     noise(t, 0.22, 1800 * k + 400, 0.6, 0.5 * k, 'lowpass', pan); thump(t, 110, 40, 0.2, 0.3 * k); },
   m4far(dist = 20, pan = 0) { if (!ok() || !budget()) return; const t = ctx.currentTime; const k = Math.max(0.05, 1 - dist / 90); noise(t, 0.14, 2900, 0.7, 0.42 * k, 'lowpass', pan); thump(t, 130, 45, 0.14, 0.3 * k); },

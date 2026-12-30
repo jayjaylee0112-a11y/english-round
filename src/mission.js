@@ -180,7 +180,7 @@ export class Mission {
     if (item.type === 'rpg') { obj = new THREE.Group(); obj.add(new THREE.Mesh(paintedRpg(this.g.assets), new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp }))); obj.rotation.x = Math.PI / 2; }
     else { obj = gunModel(this.g.assets, item.type, true); obj.scale.setScalar(0.01); obj.rotation.set(0, Math.random() * 6, Math.PI / 2); }
     obj.position.set(pos.x, (item.atY !== undefined ? item.atY : heightAt(pos.x, pos.z)) + 0.07, pos.z); this.g.scene.add(obj);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.g.fx.glowTex, color: 0xffd060, transparent: true, depthWrite: false, opacity: 0.35 })); glow.scale.setScalar(1.2); obj.add(glow); glow.scale.divide(obj.scale);
+    const inf = item.type === 'arinf', glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.g.fx.glowTex, color: inf ? 0x5affc0 : 0xffd060, transparent: true, depthWrite: false, opacity: inf ? 0.6 : 0.35 })); glow.scale.setScalar(inf ? 1.7 : 1.2); obj.add(glow); glow.scale.divide(obj.scale);
     this.drops.push({ ...item, obj });
   }
   nearestDrop(pos) {
@@ -193,7 +193,7 @@ export class Mission {
     const slot = p.addItem({ type: d.type, mag: d.mag, reserve: d.reserve });
     if (slot < 0) { g.hud.toast('인벤토리가 가득 찼어요 — X 키로 무기를 버리세요'); return; }
     g.scene.remove(d.obj); this.drops.splice(this.drops.indexOf(d), 1); sfx.pickup();
-    g.hud.toast(`${WEAPONS[d.type].name} 획득 → ${slot + 1}번 칸`);
+    if (d.type === 'arinf' && !d.used) { g.hud.banner('AR-INF 획득!', `가장 희귀하고 강한 소총 · 40발 — ${slot + 1}번 칸`); sfx.objective(); } else g.hud.toast(`${WEAPONS[d.type].name} 획득 → ${slot + 1}번 칸`);
   }
   // ---------- weapons shared by everyone ----------
   fireRocket(from, dir, owner) {

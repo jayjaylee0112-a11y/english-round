@@ -4,6 +4,7 @@ import { cloneSoldier } from './assets.js';
 import { hasLOS, collideCircle, rayWorld, heightAt, groundAt } from './world.js';
 import { sfx } from './audio.js';
 import { grip, headLod, handLod } from './heroes.js';
+import { Crowd } from './crowd.js';
 
 const V = () => new THREE.Vector3();
 const tmpA = V(), tmpB = V(), tmpC = V();
@@ -14,15 +15,27 @@ const M4 = new THREE.Matrix4(), UMW = THREE.Object3D.prototype.updateMatrixWorld
 export function pruneBones(o) { let keep = !!(o.isMesh || o.isSprite || o.isLine || o.isPoints); for (const c of o.children) if (pruneBones(c)) keep = true; if (o.isBone) o.visible = keep; return keep; }
 // A soldier is ~80 nested objects and three.js recomputes all of them, plus the bone texture, on every frame. Near soldiers still get that;
 // far ones get a new pose only every few frames and just slide along in between, hidden ones cost nothing.
+// the same numbers as three's own updateMatrixWorld, without its detours: one flat list of parts, parents first, and no fourth row
+function boneList(r) { const L = []; r.traverse(o => { if (o !== r) L.push(o); }); return L; }
+function moveBones(r, L) {
+  r.updateMatrix(); r.matrixWorld.copy(r.matrix);
+  for (let i = 0; i < L.length; i++) { const o = L[i]; if (!o.parent) continue; const p = o.position, q = o.quaternion, s = o.scale, m = o.matrix.elements, w = o.matrixWorld.elements, a = o.parent.matrixWorld.elements;
+    if (o.matrixAutoUpdate) { const x = q._x, y = q._y, z = q._z, u = q._w, x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = u * x2, wy = u * y2, wz = u * z2, sx = s.x, sy = s.y, sz = s.z;
+      m[0] = (1 - (yy + zz)) * sx; m[1] = (xy + wz) * sx; m[2] = (xz - wy) * sx; m[4] = (xy - wz) * sy; m[5] = (1 - (xx + zz)) * sy; m[6] = (yz + wx) * sy; m[8] = (xz + wy) * sz; m[9] = (yz - wx) * sz; m[10] = (1 - (xx + yy)) * sz; m[12] = p.x; m[13] = p.y; m[14] = p.z; }
+    const a0 = a[0], a1 = a[1], a2 = a[2], a4 = a[4], a5 = a[5], a6 = a[6], a8 = a[8], a9 = a[9], a10 = a[10];
+    for (let c = 0; c < 16; c += 4) { const b0 = m[c], b1 = m[c + 1], b2 = m[c + 2]; w[c] = a0 * b0 + a4 * b1 + a8 * b2; w[c + 1] = a1 * b0 + a5 * b1 + a9 * b2; w[c + 2] = a2 * b0 + a6 * b1 + a10 * b2; } w[12] += a[12]; w[13] += a[13]; w[14] += a[14];
+    if (o.isSkinnedMesh) o.bindMatrixInverse.copy(o.matrixWorld).invert(); }
+}
 export function lazyBones(s) {
   const r = s.root; s.fresh = -Math.floor(Math.random() * 4); s.poseN = 1; s.offView = false; s.oldInv = new THREE.Matrix4(); s.parts = null;
   r.updateMatrixWorld = function (force) {
     if (!r.visible) return; const T = Soldier.tick; if (s.fresh === T) return; const n = s.offView ? Math.max(6, s.poseN) : s.poseN;
     if (s.parts && T - s.fresh < n) { r.updateMatrix(); r.matrixWorld.copy(r.matrix); M4.multiplyMatrices(r.matrixWorld, s.oldInv); for (const p of s.parts) p.o.matrixWorld.multiplyMatrices(M4, p.m); return; }
-    s.fresh = T; UMW.call(r, force); s.oldInv.copy(r.matrixWorld).invert();
+    s.fresh = T; if (s.crowdSkins && r.parent === Soldier.crowd.scene) { if (!s.parts || s.partsN !== s.rifle.parent) { s.flat = boneList(r); s.flatFar = s.flat.filter(o => !o.finger); s.partsN = s.rifle.parent; } s.full = !s.far || !!s.needFull; moveBones(r, s.full ? s.flat : s.flatFar); } else UMW.call(r, force); s.oldInv.copy(r.matrixWorld).invert(); if (s.crowdSkins) s.oldRoot.set(r.matrixWorld.elements);
     if (!s.parts) { s.parts = []; pruneBones(r); r.traverse(o => { if (o.isMesh || o.isSprite) s.parts.push({ o, m: new THREE.Matrix4() }); }); } for (const p of s.parts) p.m.copy(p.o.matrixWorld);
   };
   let one = null; r.traverse(o => { if (!o.isSkinnedMesh) return; if (!one) one = o.skeleton; else if (o.skeleton !== one && o.skeleton.bones.length === one.bones.length && o.skeleton.bones.every((b, i) => b === one.bones[i] && o.skeleton.boneInverses[i].equals(one.boneInverses[i]))) o.skeleton = one; });   // both body parts use one bone texture
+  if (Soldier.crowd && (s.crowdSkins = Crowd.fits(s))) { s.oldRoot = new Float64Array(16); s.crowdAt = new THREE.Vector3(); s.crowdRow = -1; r.soldier = s; r.traverse(o => { if (Crowd.finger(o)) o.finger = true; }); }   // drawn together with all the others (crowd.js)
   const seen = new Set(); r.traverse(o => { if (!o.isSkinnedMesh || seen.has(o.skeleton)) return; const k = o.skeleton, up = k.update; seen.add(k); let at = -99; k.update = function () { if (at === s.fresh) return; at = s.fresh; up.call(k); }; });
 }
 
@@ -36,6 +49,8 @@ export class Soldier {
     for (const [k, c] of Object.entries(clips)) this.actions[k] = this.mixer.clipAction(c);
     const b = n => this.model.getObjectByName('mixamorig' + n);
     this.bones = { hips: b('Hips'), spine: b('Spine'), spine1: b('Spine1'), spine2: b('Spine2'), head: b('Head'), neck: b('Neck') };
+    /* three.js works out three angles again whenever a bone turns; only these bones are ever turned by angles, the other 59 per man skip it */
+    { const K = new Set(Object.values(this.bones)); this.model.traverse(o => { if (o.isBone && !K.has(o)) o.quaternion._onChange(() => {}); }); }
     this.rifle = this.model.getObjectByName('RIFLE');
     if (this.rifle) this.rifleHome = { parent: this.rifle.parent, proto: template.getObjectByName('RIFLE'), p: this.rifle.position.clone(), q: this.rifle.quaternion.clone(), s: this.rifle.scale.clone() };
   }
@@ -173,7 +188,7 @@ export class Enemy extends Soldier {
     d.divideScalar(len);
     if (this.sideT > 0) { this.sideT -= dt; d.add(tmpB.set(d.z * this.sideDir, 0, -d.x * this.sideDir).multiplyScalar(1.6)).normalize(); }
     const bx = this.pos.x, bz = this.pos.z; this.pos.addScaledVector(d, Math.min(len, speed * dt));
-    for (const o of (game.allUnits || game.enemies)) if (o !== this && !o.dead) { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z; if (dx > 0.7 || dx < -0.7 || dz > 0.7 || dz < -0.7) continue; const dd = Math.hypot(dx, dz); if (dd < 0.7 && dd > 1e-3) { this.pos.x += dx / dd * (0.7 - dd) * 0.5; this.pos.z += dz / dd * (0.7 - dd) * 0.5; } }
+    /* only the men in the squares around him, not all hundred */ const gx = Math.floor(this.pos.x / 2), gz = Math.floor(this.pos.z / 2); if (game.grid) for (let i = gx - 1; i <= gx + 1; i++) for (let j = gz - 1; j <= gz + 1; j++) { const cell = game.grid.get(i * 100003 + j); if (cell) for (const o of cell) if (o !== this && !o.dead) { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z; if (dx > 0.7 || dx < -0.7 || dz > 0.7 || dz < -0.7) continue; const dd = Math.hypot(dx, dz); if (dd < 0.7 && dd > 1e-3) { this.pos.x += dx / dd * (0.7 - dd) * 0.5; this.pos.z += dz / dd * (0.7 - dd) * 0.5; } } }
     collideCircle(game.colliders, this.pos, 0.35, this.pos.y + 0.1, this.pos.y + 1.7);
     // stuck against something? sidestep around it for a moment
     if (Math.hypot(this.pos.x - bx, this.pos.z - bz) < Math.min(len, speed * dt) * 0.35) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 0.5) { this.stuckT = 0; this.sideT = 1.4; this.sideDir = Math.random() < 0.5 ? -1 : 1; } } else this.stuckT = 0;

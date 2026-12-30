@@ -19,16 +19,18 @@ function parts() { // forward is +z
   const body = (x, y, z, up) => { const g = mergeGeometries([cyl(0.028, 0.055, 0.16, 7, 0, 0.13, 0), cyl(0.055, 0.052, 0.1, 7, 0, 0.26, 0), cyl(0.05, 0.008, 0.12, 7, 0, 0.37, 0)]); const f = mergeGeometries([cyl(0.018, 0.018, 0.12, 5, 0, 0.0, 0), box(0.11, 0.06, 0.012, 0, -0.03, 0), box(0.012, 0.06, 0.11, 0, -0.03, 0)]); if (!up) { g.rotateX(Math.PI / 2); f.rotateX(Math.PI / 2); } g.translate(x, y, z); f.translate(x, y, z); return [g, f]; };
   const stack = [[-0.95, 0.42, -0.1], [-0.82, 0.42, -0.1], [-0.69, 0.42, -0.1], [-0.88, 0.42, 0.05], [-0.75, 0.42, 0.05]].map(([x, y, z]) => body(x, y - 0.36 + 0.06, z, true)), one = body(0, 0, 0, false);
   const crate = mergeGeometries([box(0.62, 0.3, 0.44, -0.84, 0.15, -0.62), box(0.66, 0.05, 0.48, -0.84, 0.32, -0.62)]), band = mergeGeometries([box(0.63, 0.06, 0.45, -0.84, 0.16, -0.62)]);
-  geo = { tube, stand, crate, band, shells: mergeGeometries(stack.map(q => q[0])), fins: mergeGeometries(stack.map(q => q[1])), shell: one[0], fin: one[1] }; return geo;
+  geo = { tube, stand, crate, band, shells: mergeGeometries(stack.map(q => q[0])), fins: mergeGeometries(stack.map(q => q[1])), shell: one[0], fin: one[1] };
+  /* everything that does not move, in one piece with painted corners */ const paint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g = g.clone(); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  geo.still = mergeGeometries([paint(geo.stand, 0x24272a), paint(geo.crate, 0x6a5a33), paint(geo.band, 0xe0b93c), paint(geo.shells, 0x59613a), paint(geo.fins, 0x24272a)]); return geo;
 }
 export class Mortars {
-  constructor(g) { this.g = g; this.list = []; this.fly = []; this.rings = []; const P = parts(); this.mat = { nk: toon(0x4d5238), rok: toon(0x3d4a34), dark: toon(0x24272a), brass: toon(0x59613a), crate: toon(0x6a5a33), band: toon(0xe0b93c) };
+  constructor(g) { this.g = g; this.list = []; this.fly = []; this.rings = []; const P = parts(); this.mat = { nk: toon(0x4d5238), rok: toon(0x3d4a34), dark: toon(0x24272a), brass: toon(0x59613a), crate: toon(0x6a5a33), band: toon(0xe0b93c), still: toon(0xffffff, { vertexColors: true }) };
     this.shellM = Array.from({ length: 14 }, () => { const o = new THREE.Group(); o.add(new THREE.Mesh(P.shell, this.mat.brass), new THREE.Mesh(P.fin, this.mat.dark)); o.scale.setScalar(1.7); o.visible = false; g.scene.add(o); return o; }); }
   clear() { for (const m of this.list) this.g.scene.remove(m.o); this.list = []; for (const s of this.fly) this.drop(s); this.fly = []; }
   drop(s) { s.o.visible = false; if (s.ring) this.g.scene.remove(s.ring); }
   add(team, x, z, yaw, o = {}) {
     const g = this.g, P = parts(), r = new THREE.Group(), y = o.y ?? heightAt(x, z), mk = (q, m) => { const e = new THREE.Mesh(q, m); e.castShadow = true; r.add(e); return e; }; const tube = new THREE.Group(); { const e = new THREE.Mesh(P.tube, this.mat[team]); e.castShadow = true; tube.add(e); r.add(tube); }
-    mk(P.stand, this.mat.dark); mk(P.crate, this.mat.crate); mk(P.band, this.mat.band); mk(P.shells, this.mat.brass); mk(P.fins, this.mat.dark); r.scale.setScalar(SIZE); r.position.set(x, y, z); r.rotation.y = yaw; g.scene.add(r);
+    mk(P.still, this.mat.still); r.scale.setScalar(SIZE); r.position.set(x, y, z); r.rotation.y = yaw; g.scene.add(r);
     const m = { team, o: r, tube, pos: V(x, y, z), yaw, t: rnd(1, 6), burst: 0, kick: 0, dead: false, crew: [], ammo: 12, wait: 0, cd: 0, range: o.range || 190 }; this.list.push(m);
     if (team === 'nk' && !(g.mp && g.mp.isClient)) for (const [dx, dz] of [[1.15, -0.25], [-0.2, -1.15]]) { const cx = x + Math.cos(yaw) * dx + Math.sin(yaw) * dz, cz = z - Math.sin(yaw) * dx + Math.cos(yaw) * dz, e = g.mission.unit('nk', cx, cz, yaw, { name: '북한군 박격포병', hold: true, crouch: true, accuracy: 0.25, damage: 5, range: 55, alertAlways: true, noGrenade: true, y: o.y }); if (o.y !== undefined) e.pos.y = o.y; e.hp = 80; m.crew.push(e); g.enemies.push(e); g.scene.add(e.root); }
     return m;

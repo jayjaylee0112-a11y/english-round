@@ -20,6 +20,7 @@ import { Strike } from './strike.js';
 import { MP } from './mp.js';
 import { setupLobby } from './lobby.js';
 import { touch, setupTouch } from './touch.js';
+import { Crowd, weldAll } from './crowd.js';
 import { buildStation } from './station.js';
 import { initShops } from './shops.js';
 import { patchShaders, snowScene, snowOn, Snowfall } from './winter.js';
@@ -74,7 +75,7 @@ class Game {
   async init() {
     const q = this.q;
     let r = null; for (let k = 0; !r; k++) try { r = new THREE.WebGLRenderer({ antialias: q.aa, powerPreference: 'high-performance', preserveDrawingBuffer: TEST }); } catch (e) { if (k > 4) throw e; await new Promise(ok => setTimeout(ok, 1500)); }   /* a busy graphics card can say no the first time: ask again instead of hanging on the loading screen */
-    this.renderer = r;
+    this.renderer = r; r.debug.checkShaderErrors = TEST;   /* asking the graphics card for its error text makes the picture wait */
     r.setPixelRatio(q.pixelRatio); r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
     r.shadowMap.enabled = q.shadows; r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -126,6 +127,7 @@ class Game {
     if (M3 || M5 || M6) { this.nkMats = []; }
     { const L = k => { const a = []; this.assets.meshes[k].traverse(o => { if (o.isSkinnedMesh) a.push(o.geometry); }); return a; }; if (q.enemyDetail === 'vlo') Soldier.nearGeo = L('lo'); Soldier.fineGeo = L('hi'); setHands(this.assets.meshes); }
     if (this.assets.meshes.xlo) { Soldier.farGeo = []; this.assets.meshes.xlo.traverse(o => { if (o.isSkinnedMesh) Soldier.farGeo.push(o.geometry); }); }
+    if (q.enemyDetail === 'vlo' && !/[?&]nocrowd/.test(location.search)) Soldier.crowd = new Crowd(this.scene);   // quality low: no outlines and no shadows, so the soldiers can be drawn all together
     this.tplRok = buildTemplate(this.assets, 'rok', q.vmDetail);
     this.tplNk = buildTemplate(this.assets, 'nk', q.enemyDetail, q.enemyDetail !== 'hi');
     this.hudReady = true;
@@ -144,6 +146,7 @@ class Game {
     if (M5 && (!TEST || location.search.includes('cine'))) { this.film = new Opening(this); this.film.done = () => { this.last5 = 0; const p = this.player; if (this.mp && this.mp.isHost) return; if (this.story) this.story.reset(); void p; this.mission.blast(); }; }
     if (M6) { this.intro = new Intro(this); this.intro.skip(); if (!TEST || location.search.includes('cine')) { this.film = new Cine6(this); this.film.done = () => { if (this.mp && this.mp.isHost) return; if (this.story) this.story.reset(); this.mission.sailT = 40; this.hud.banner('인천 앞바다 · 항공모함', '상륙정을 타고 마시안 해변으로 · Operation Incheon'); sfx.objective(); }; } }   // only for the parachute after an ejection
     if (M3 || M5 || M6) { const seen = new Set(); this.tplNk.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); this.nkMats.push(m); m.defines = { ...(m.defines || {}), NVG_HOT: '' }; m.needsUpdate = true; } }); }
+    if (Soldier.crowd) for (const t of [this.tplNk, this.tplAlly]) if (t) Soldier.crowd.prepare(t, [Soldier.nearGeo, Soldier.farGeo, Soldier.fineGeo]);
     this.fogDay = this.scene.fog ? this.scene.fog.color.clone() : null; if (this.map >= 3) this.player.vmScene.fog = new THREE.Fog(0, 900, 1800);
     this.resetLevel(); await this.prewarm();
     this.state = 'menu';
@@ -159,6 +162,7 @@ class Game {
       const p = this.player.pos, at = this.map === 4 ? [[-195, -318]] : this.map === 6 ? [[p.x, p.z], [-776, -62]] : [[p.x, p.z]]; r.setViewport(0, 0, 64, 36);
       for (const [x, z] of at) for (let k = 0; k < 6; k++) { cam.position.set(x, heightAt(x, z) + 1.6, z); cam.rotation.set(0, k * Math.PI / 3, 0, 'YXZ'); cam.updateMatrixWorld(); Soldier.tick++; r.render(scn, cam); await new Promise(ok => setTimeout(ok, 0)); }
       r.render(this.player.vmScene, this.vmCam);
+      { const o = this.warmRing = new THREE.Mesh(new THREE.RingGeometry(1, 2, 8), new THREE.MeshBasicMaterial({ color: 0xff3a28, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide })); o.position.copy(cam.position); o.position.z -= 5; o.frustumCulled = false; scn.add(o); this.fx.explosion(o.position.clone()); this.fx.tracer(o.position, cam.position); r.render(scn, cam); scn.remove(o); for (const it of this.fx.items) it.t = 1e9; this.fx.update(0.01); this.fx.light.intensity = 0; this.fx.lightT = 0; this.fx.light.distance = 8; }   /* the red rings of falling shells, sparks and tracers too */
     } catch (e) { console.warn('prewarm', e); }
     r.setViewport(0, 0, innerWidth, innerHeight);
   }
@@ -178,7 +182,7 @@ class Game {
     p.pos.set(0, heightAt(0, 40), 40); p.y = p.pos.y; p.vel.set(0, 0, 0); p.vm.play('Idle', { fade: 0 });
     this.elapsed = 0; this.shake = 0;
     if (this.chunks) this.chunks.update(this.map === 4 ? -195 : 0, this.map === 4 ? -318 : 540, true);
-    this.mission.setup();
+    this.mission.setup(); weldAll(this.scene); weldAll(this.player.vmScene);
     if (this.intro) { this.setNvg(false); if (this.map === 6) this.intro.skip(); else this.intro.start(); }
   }
   // ---- ballistic shields (V key). `owner` = 'me' or a player id; at most 6 per owner stay up ----
@@ -316,7 +320,10 @@ class Game {
 
   // one confused soldier must never stop the whole game: reset him, and take him out if it keeps happening
   unitStep(M, e, dt) {
-    try { if (e.sleep) M.sleepStep(e, dt); else if (e.lag && !e.dead) { e.lagT = (e.lagT || 0) + dt; if ((this.frameNo + e.id) % 3 === 0) { const d = e.lagT; e.lagT = 0; e.update(d, this); } } else { e.lagT = 0; e.update(dt, this); } }
+    try { if (e.sleep) M.sleepStep(e, dt); else if (!e.dead && !e.aboard && !e.puppet && (e.lag || (this.half && !e.buddy && e.pos.distanceToSquared(this.camera.position) > 225))) {
+      /* at 60 pictures a second a man more than 15 m away still thinks 30 times a second, as he always did at 30; in between he slides on smoothly */
+      e.lagT = (e.lagT || 0) + dt; if ((this.frameNo + e.id) % (e.lag ? 3 : 2) === 0) { const d = e.lagT, x = e.pos.x, y = e.pos.y, z = e.pos.z; e.lagT = 0; e.update(d, this); const q = e.slide || (e.slide = new THREE.Vector3()); q.set(e.pos.x - x, e.pos.y - y, e.pos.z - z); if (q.lengthSq() > d * d * 80) q.set(0, 0, 0); else q.divideScalar(d); } else if (e.slide && e.root.visible) e.root.position.addScaledVector(e.slide, dt); }
+    else { const d = dt + (e.lagT || 0); e.lagT = 0; e.update(d, this); } }
     catch (err) { this.unitErr = (this.unitErr || 0) + 1; e.errs = (e.errs || 0) + 1; if (this.unitErr < 6) console.error('unit', e.state, err);
       e.cfg.goal = null; e.cover = null; e.T = null; e.state = 'fight'; e.stateT = 0; if (e.errs > 3 && !e.dead) { try { e.die(this); } catch (e2) { e.dead = true; e.deadT = 99; e.root.visible = false; } } }
   }
@@ -342,7 +349,8 @@ class Game {
       if (this.farCity && (this.frameNo & 15) === 0) this.farCity.update(this.player.pos.x, this.player.pos.z, intro || this.player.inJet ? 2600 : this.scene.fog.far);
       if (this.chunks) { this.chunks.update(this.player.pos.x, this.player.pos.z); if (this.chunks.dirty && (this.covT = (this.covT || 0) - dt) <= 0) { this.covT = 0.6; this.chunks.dirty = false; this.covers = coverSpots(this.colliders); } }   // cover list: at most every 0.6 s while streets stream in
       this.allUnits.length = 0; for (const e of this.enemies) if (!e.sleep && !e.dead) this.allUnits.push(e); for (const a of this.allies) if (!a.sleep && !a.dead) this.allUnits.push(a);
-      const M = this.mission;
+      { const G = this.grid || (this.grid = new Map()); if (G.size > 1500) G.clear(); else for (const c of G.values()) c.length = 0; for (const u of this.allUnits) { const k = Math.floor(u.pos.x / 2) * 100003 + Math.floor(u.pos.z / 2), c = G.get(k); if (c) c.push(u); else G.set(k, [u]); } }
+      const M = this.mission; this.half = dt < 1 / 42;
       for (const e of this.enemies) this.unitStep(M, e, dt);
       for (const a of this.allies) this.unitStep(M, a, dt);
       { const S = this.story, say = S && S.lineT > 0.6 && S.cur ? (S.cur.startsWith('m_') ? 'miller' : S.cur.startsWith('k_') ? 'kang' : S.cur.startsWith('p_') ? 'park' : '') : '', c = this.camera.position; for (const a of this.allies) if ((a.buddy || a.puppet) && a.side !== 'rok' && !a.dead && a.root.visible && a.pos.distanceToSquared(c) < 900) faceTick(a, dt, a.side === say, this.elapsed); }

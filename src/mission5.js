@@ -66,7 +66,7 @@ export class Mission5 extends Mission4 {
     this.pickups = [];
     for (const [x, z] of this.loot) { let r = R() * tot, type = 'm4'; for (const [k, w] of table) { if ((r -= w) < 0) { type = k; break; } }
       if (type === 'ammo') this.pickups.push(this.makePickup({ kind: 'ammo', x, z })); else this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: type === 'rpg' ? 3 : WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z)); }
-    for (const x of [17.6, 27.4]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z: -102.4 }));
+    this.hideInf(); for (const x of [17.6, 27.4]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z: -102.4 }));
     this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.done = false; this.won = false; this.phase = 0; this.heliT = 0; this.wv = null; this.hold = LINE; this.retreat = false; this.horde2 = this.horde3 = false; if (!(g.mp && g.mp.isClient)) this.horde(96);
     this.objText = '사격선을 사수하라'; if (!this.guide) this.guide = new RouteGuide(g.scene, this.ROUTE); g.hud.objective(this.objText, 1, 1); this.lastTxt = '';
     this.makeCheckpoints();

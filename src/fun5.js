@@ -63,7 +63,7 @@ export class Fun5 {
     if (p.alive && !p.inJet) for (const d of this.drums) { if (d.off) continue; const dx = p.pos.x - d.x, dz = p.pos.z - d.z, q = dx * dx + dz * dz; if (q < 0.49 && q > 1e-6 && p.pos.y < d.y + 0.9) { const l = Math.sqrt(q); p.pos.x = d.x + dx / l * 0.7; p.pos.z = d.z + dz / l * 0.7; } }
     for (let i = this.drops.length - 1; i >= 0; i--) { const d = this.drops[i]; d.t += dt; d.o.position.y -= dt * 7.5; d.o.position.x = d.x + Math.sin(d.t * 1.1) * 0.9 * Math.max(0, d.o.position.y - d.y) / 42; d.o.rotation.y += dt * 0.25;
       if (d.o.position.y > d.y) continue; g.scene.remove(d.o); this.drops.splice(i, 1); const M = g.mission; for (let q = 0; q < 6; q++) g.fx.sprite(g.fx.dustTex, V(d.x + rnd(-1, 1), d.y + 0.3, d.z + rnd(-1, 1)), 1.2, 0.9, { vel: V(rnd(-3, 3), 0.8, rnd(-3, 3)), grow: 2 });
-      M.pickups.push(M.makePickup({ kind: 'ammo', x: d.x, z: d.z })); const t = ['k13', 'rpg', 'amr', 'k13', 'rpg'][(Math.random() * 5) | 0]; M.spawnDrop({ type: t, mag: WEAPONS[t].mag, reserve: t === 'rpg' ? 4 : WEAPONS[t].mag * 4 }, V(d.x + 1.6, 0, d.z)); }
+      M.pickups.push(M.makePickup({ kind: 'ammo', x: d.x, z: d.z })); const t = Math.random() < 0.06 ? 'arinf' : ['k13', 'rpg', 'amr', 'k13', 'rpg'][(Math.random() * 5) | 0]; M.spawnDrop({ type: t, mag: WEAPONS[t].mag, reserve: t === 'rpg' ? 4 : WEAPONS[t].mag * 4 }, V(d.x + 1.6, 0, d.z)); }
   }
 }
 // the mortars' "stand next to it and press Z" also serves the firing boxes

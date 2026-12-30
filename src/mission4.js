@@ -132,6 +132,12 @@ export class Mission4 extends Mission3 {
   insideBuilding(x, z) { // keep loot and spawns out of the extruded OSM buildings
     for (const b of SEOUL.buildings) { if (Math.abs(b.cx - x) > 40 || Math.abs(b.cz - z) > 40) continue; if (pointInPoly(b.P, x, z)) return true; } return false;
   }
+  // one AR-INF per game, never at the same place: somewhere on the second half of the way, off the usual finds. In a room everybody finds it at the same place
+  hideInf(from = 0.35) {
+    const g = this.g, L = this.loot; if (!L || !L.length) return; let s = g.mp && g.mp.code ? [...String(g.mp.code)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) : (Math.random() * 4294967296) >>> 0; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); R();
+    for (let t = 0; t < 60; t++) { const [x, z] = L[Math.min(L.length - 1, Math.floor((from + R() * (1 - from)) * L.length))], a = R() * 6.283, d = 7 + R() * 7; let free = true; for (let k = 2; k <= d + 1 && free; k++) if (this.insideBuilding(x + Math.cos(a) * k, z + Math.sin(a) * k)) free = false;
+      if (!free || (g.map === 6 && x + Math.cos(a) * d < -742)) continue; this.spawnDrop({ type: 'arinf', mag: WEAPONS.arinf.mag, reserve: WEAPONS.arinf.mag * 3 }, new THREE.Vector3(x + Math.cos(a) * d, 0, z + Math.sin(a) * d)); return; }
+  }
   lootSpots() {
     const out = []; const R = (() => { let s = 4242; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
     const RT = this.ROUTE; for (let i = 0; i < RT.length - 1; i++) { const [ax, az] = RT[i], [bx, bz] = RT[i + 1]; if (Math.hypot(bx - ax, bz - az) < 1) continue; const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L, nz = (bx - ax) / L;
@@ -179,7 +185,7 @@ export class Mission4 extends Mission3 {
     this.pickups = [];
     for (const [x, z] of this.loot) { let r = R() * tot, type = 'm4'; for (const [k, w] of table) { if ((r -= w) < 0) { type = k; break; } }
       if (type === 'ammo') this.pickups.push(this.makePickup({ kind: 'ammo', x, z })); else this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: type === 'rpg' ? 3 : WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z)); }
-    for (const [x, z] of [[-210, -312], [-182, -312]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
+    this.hideInf(); for (const [x, z] of [[-210, -312], [-182, -312]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
     for (const l of STATION.loot) { if (l.kind) this.pickups.push(this.makePickup({ kind: l.kind, x: l.x, z: l.z, y: l.y })); else this.spawnDrop({ type: l.type, mag: WEAPONS[l.type].mag, reserve: l.type === 'rpg' ? 4 : WEAPONS[l.type].mag * 4, atY: l.y }, new THREE.Vector3(l.x, 0, l.z)); }
     this.pool = { nk: [], rok: [], us: [] }; this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.done = false; this.phase = 0;
     this.lastTxt = '';
