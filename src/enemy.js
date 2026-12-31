@@ -108,12 +108,12 @@ export class Enemy extends Soldier {
   chest(out = V()) { return this.bones.spine2.getWorldPosition(out); }
   // choose who to fight: nearest visible hostile (player and/or units of the other team)
   pickTarget(game) {
-    const list = game.hostiles ? game.hostiles(this.team) : [game.player];
+    const list = game.hostiles ? game.hostiles(this.team, this) : [game.player];
     if (list.length === 1 && list[0] !== this && (this.team === 'enemy' || list[0] !== game.player)) return list[0];
     const me = this.eye(tmpB).clone(), R = Math.max(75, this.cfg.range || 0); let best = null, near = null, nd = 1e9; const c = []; // sight checks cost: only the 5 nearest get one
     for (const h of list) { if (!h.alive || h.sleep || h === this) continue; const dx = h.pos.x - this.pos.x, dy = h.pos.y - this.pos.y, dz = h.pos.z - this.pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz); if (d < nd) { nd = d; near = h; } if (d <= R) { h._d = d * (h === game.player || h.isRemote ? 0.85 : 1); c.push(h); } }
     c.sort((x, y) => x._d - y._d); for (let i = 0; i < c.length && i < 5; i++) if (hasLOS(game.colliders, me, c[i].chest(tmpC))) { best = c[i]; break; }
-    if (this.team !== 'enemy') { // allies never fall back to the player: idle on a harmless dummy target
+    if (this.team !== 'enemy' || game.mission.br) { // allies never fall back to the player: idle on a harmless dummy target
       if (best || near) return best || near;
       const d = this.idleT || (this.idleT = { alive: false, pos: V(), chest(o = V()) { return o.copy(this.pos); }, eye(o = V()) { return o.copy(this.pos); }, inCoverTime: 0, speed2d: 0, crouch: false });
       d.pos.copy(this.pos).add(V().set(Math.sin(this.yaw) * 20, 1.4, Math.cos(this.yaw) * 20)); return d;
@@ -189,7 +189,7 @@ export class Enemy extends Soldier {
     if (this.sideT > 0) { this.sideT -= dt; d.add(tmpB.set(d.z * this.sideDir, 0, -d.x * this.sideDir).multiplyScalar(1.6)).normalize(); }
     const bx = this.pos.x, bz = this.pos.z; this.pos.addScaledVector(d, Math.min(len, speed * dt));
     /* only the men in the squares around him, not all hundred */ const gx = Math.floor(this.pos.x / 2), gz = Math.floor(this.pos.z / 2); if (game.grid) for (let i = gx - 1; i <= gx + 1; i++) for (let j = gz - 1; j <= gz + 1; j++) { const cell = game.grid.get(i * 100003 + j); if (cell) for (const o of cell) if (o !== this && !o.dead) { const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z; if (dx > 0.7 || dx < -0.7 || dz > 0.7 || dz < -0.7) continue; const dd = Math.hypot(dx, dz); if (dd < 0.7 && dd > 1e-3) { this.pos.x += dx / dd * (0.7 - dd) * 0.5; this.pos.z += dz / dd * (0.7 - dd) * 0.5; } } }
-    collideCircle(game.colliders, this.pos, 0.35, this.pos.y + 0.1, this.pos.y + 1.7);
+    collideCircle(game.mission.br ? game.mission.wallsAt(this.pos) : game.colliders, this.pos, 0.35, this.pos.y + 0.1, this.pos.y + 1.7);
     // stuck against something? sidestep around it for a moment
     if (Math.hypot(this.pos.x - bx, this.pos.z - bz) < Math.min(len, speed * dt) * 0.35) { this.stuckT = (this.stuckT || 0) + dt; if (this.stuckT > 0.5) { this.stuckT = 0; this.sideT = 1.4; this.sideDir = Math.random() < 0.5 ? -1 : 1; } } else this.stuckT = 0;
     this.pos.y = groundAt(this.pos.x, this.pos.z, this.pos.y);

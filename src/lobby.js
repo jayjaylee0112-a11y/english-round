@@ -33,7 +33,7 @@ const css = `
 export function setupLobby(game) {
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'lobby'; el.className = 'hidden'; document.body.appendChild(el);
-  let net = null, room = null, role = null, players = {}, myName = '';
+  let net = null, room = null, role = null, players = {}, myName = '', mode = 'solo';
   el.innerHTML = '<div id="lbWrap"></div><button class="ghost" id="lbMute"></button>'; const wrap = el.querySelector('#lbWrap'); const bg = makeLobbyBg(el);
   const muteBtn = el.querySelector('#lbMute'); const muteTxt = () => { muteBtn.textContent = bg.muted ? '🔇 소리 켜기' : '🔊 소리 끄기'; }; muteTxt(); muteBtn.onclick = () => { bg.toggleSound(); muteTxt(); };
   const show = html => { wrap.innerHTML = `<div class="lc">${html}</div>`; if (el.classList.contains('hidden')) { el.classList.remove('hidden'); bg.start(); } };
@@ -41,7 +41,7 @@ export function setupLobby(game) {
   const q = s => el.querySelector(s), saved = () => { try { return localStorage.getItem('mpName') || ''; } catch (e) { return ''; } };
 
   function home(err = '') {
-    show(`<h2>Operation: Homecoming</h2><div class="muted">${game.map === 7 ? '황무지 생존 (모두가 적)' : game.map === 5 ? '캠프 페이지 탈출' : game.map === 6 ? '인천 탈환 작전' : '서울 탈환 작전'} · 분대당 13명<br>호스트(지휘관)는 방을 만들고 전투를 지켜봐요. 대원들은 방 번호로 합류해요.</div>
+    show(`<h2>Operation: Homecoming</h2><div class="muted">${game.map === 7 ? '전갈부대: 훈련 (개인전 · 팀전)' : game.map === 5 ? '캠프 페이지 탈출' : game.map === 6 ? '인천 탈환 작전' : '서울 탈환 작전'} · 분대당 13명<br>호스트(지휘관)는 방을 만들고 전투를 지켜봐요. 대원들은 방 번호로 합류해요.</div>
       <div class="row"><input id="lbName" maxlength="12" placeholder="이름" value="${esc(saved())}"></div>
       <div class="row"><button id="lbCreate">방 만들기 (호스트 · 관전)</button></div>
       <div class="row"><input id="lbCode" maxlength="4" inputmode="numeric" placeholder="방 번호 4자리"><button class="blue" id="lbJoin">참가하기</button></div>
@@ -61,7 +61,15 @@ export function setupLobby(game) {
       const ps = Object.entries(players); const s1 = ps.filter(([, p]) => p.team !== 2), s2 = ps.filter(([, p]) => p.team === 2);
       const li = ([id, p]) => `<span class="tag${id === room.id ? ' me' : ''}">${p.cole ? '★ Cole 대위 · ' : ''}${esc(p.n)}${role === 'host' ? `<small data-cole="${id}" title="Cole 대위로 정하기">★</small><small data-id="${id}" title="분대 바꾸기">⇄</small>` : ''}</span>`;
       bg.setSquad(ps.map(([id, p]) => ({ n: p.n, me: id === room.id })));
-      show(`<h2>${role === 'host' ? '지휘관 — 관전 & 운영' : '집결지'}</h2><div class="muted">${role === 'host' ? '대원들에게 이 번호를 알려줘' : '작전 번호'}</div><div class="code">${room.code}</div>
+      if (game.map === 7) { // survival: the host chooses everybody for himself or two teams
+        const T = mode === 'team', list = (n, L, c) => `<div class="sqb"><h4 style="color:${c}">${n} — ${L.length}명</h4>${L.map(li).join('')}</div>`;
+        show(`<h2>${role === 'host' ? '지휘관 — 관전 & 운영' : '집결지'}</h2><div class="muted">${role === 'host' ? '친구들에게 이 번호를 알려줘' : '방 번호'}</div><div class="code">${room.code}</div>
+          <div class="row" id="lbMode" style="margin:6px 0">${[['solo', '개인전', '모두가 적'], ['team', '팀전', '1팀 대 2팀']].map(([k, n, s]) => role === 'host' ? `<button data-m="${k}" style="${mode === k ? 'background:#c0392b;outline:2px solid #ffd36a' : 'background:#2a3646'}">${n}<br><span style="font-size:12px;font-weight:600">${s}</span></button>` : mode === k ? `<b style="font-size:20px;color:#ffd36a">${n} · ${s}</b>` : '').join('')}</div>
+          <div class="muted">${ps.length}명 합류 · ${role === 'host' ? (T ? '이름 옆 ⇄: 팀 바꾸기' : '모두 모이면 시작하세요') + ' · 빈 자리는 봇이 채워요' : '호스트가 시작하기를 기다리는 중…'}</div>
+          <div class="sq">${T ? list('1팀', s1, '#9fd2ff') + list('2팀', s2, '#ffc98a') : list('참가자', ps, '#efe9e2')}</div>
+          <div class="row bar">${role === 'host' ? `<button id="lbStart" ${ps.length ? '' : 'disabled'}>훈련 시작 ▶</button>` : ''}<button class="ghost" id="lbLeave">나가기</button></div><div class="err" id="lbErr"></div>`);
+        el.querySelectorAll('#lbMode button').forEach(b => b.onclick = () => { mode = b.dataset.m; net.set(`${B}/meta`, { md: mode }); render(); });
+      } else show(`<h2>${role === 'host' ? '지휘관 — 관전 & 운영' : '집결지'}</h2><div class="muted">${role === 'host' ? '대원들에게 이 번호를 알려줘' : '작전 번호'}</div><div class="code">${room.code}</div>
         <div class="muted">${ps.length}명 합류 · ${role === 'host' ? '★ 를 눌러 Cole 대위를 정하고, 모두 모이면 작전 시작' : '지휘관의 명령을 기다리는 중…'}</div>
         <div class="sq"><div class="sqb"><h4>1분대${game.map === 5 ? '' : game.map === 6 ? ' · 인천' : ' · 서울'} — ${s1.length}/13</h4>${s1.map(li).join('')}</div><div class="sqb"><h4>2분대${game.map === 5 ? '' : game.map === 6 ? ' · 인천' : ' · 서울'} — ${s2.length}/13</h4>${s2.map(li).join('')}<div class="muted" style="margin:6px 0 0">${game.map === 5 ? '캠프 페이지는 두 분대가 함께 탈출해요' : game.map === 6 ? '4명은 헬기 옆에 서면 고속도로로 가요 (ASSAULT 3)' : '서울팀과 인천팀은 방을 따로 만들어요'}</div></div></div>
         <div class="row bar">${role === 'host' ? `<button id="lbStart" ${ps.length ? '' : 'disabled'}>작전 시작 ▶</button>` : ''}<button class="ghost" id="lbLeave">나가기</button></div><div class="err" id="lbErr"></div>`);
@@ -71,11 +79,13 @@ export function setupLobby(game) {
         el.querySelectorAll('small[data-cole]').forEach(s => s.onclick = () => { const id = s.dataset.cole, on = !players[id].cole; for (const [k, p] of Object.entries(players)) if (p.cole && k !== id) net.set(`${B}/players/${k}/cole`, false); net.set(`${B}/players/${id}/cole`, on); }); }
     };
     net.on(`${B}/players`, ps => { players = ps || {}; if (role === 'client' && !players[room.id] && !started) { home('방에서 나가졌어요'); return; } if (!started) render(); });
+    if (role === 'host' && game.map === 7) net.set(`${B}/meta`, { md: mode });
+    if (role === 'client' && game.map === 7) net.on(`${B}/meta`, m => { if (m && m.md && !started && m.md !== mode) { mode = m.md; render(); } });
     if (role === 'client') net.on(`${B}/state`, s => { if (s === 'play' && !started) go(); else if (s === null && !started) home('호스트가 방을 닫았어요'); });
     render();
   }
   let started = false;
-  function go() { if (started) return; started = true; close(); game.startMP({ net, role, code: room.code, id: room.id, name: myName, team: (players[room.id] || {}).team || 1, cole: !!(players[room.id] || {}).cole }); }
+  function go() { if (started) return; started = true; close(); game.startMP({ net, role, code: room.code, id: room.id, name: myName, mode, team: (players[room.id] || {}).team || 1, cole: !!(players[room.id] || {}).cole }); }
   function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
   const auto = new URLSearchParams(location.search).get('join');
   return { open: () => home(), autoJoin: () => { if (!/^\d{4}$/.test(auto || '')) return; home(); q('#lbCode').value = auto; if (q('#lbName').value) q('#lbJoin').click(); } };

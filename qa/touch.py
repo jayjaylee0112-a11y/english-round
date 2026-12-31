@@ -30,7 +30,7 @@ with sync_playwright() as p:
     ok('on by itself on a phone', J('document.body.classList.contains("touch")')); pic('menu')
     pg.locator('#btnStart').tap(); wait(1.5); pic('film')
     if mp == 7:   # no film: out of the sky, parachute button, then on foot
-        press('낙하산'); ok('parachute opens', J('__game.intro.stage') == 'chute'); pic('chute'); J('()=>{const g=__game;for(let i=0;i<300&&g.intro.active;i++)__test.step(30);const p=g.player;p.pos.set(-700,0,120);p.y=p.pos.y=g.heightAt(-700,120);p.yaw=0;p.pitch=0;p.inv[1]={type:"m4",mag:30,reserve:120};p.cur=1;p.loadCur();g.mission.refresh(true)}')
+        press('낙하!'); ok('jumps out of the helicopter', J('__game.intro.stage') == 'fall'); wait(.5); press('낙하산'); ok('parachute opens', J('__game.intro.stage') == 'chute'); pic('chute'); J('()=>{const g=__game;for(let i=0;i<300&&g.intro.active;i++)__test.step(30);const p=g.player;const c=g.waste.cars.find(c=>Math.hypot(c[0],c[1])<330&&!g.vehicles.some(v=>Math.hypot(v.pos.x-c[0],v.pos.z-c[1])<30));p.pos.set(c[0],0,c[1]);p.y=p.pos.y=g.heightAt(c[0],c[1]);p.yaw=c[2];for(const e of g.enemies)e.cfg.damage=0;p.pitch=0;p.inv[1]={type:"m4",mag:30,reserve:120};p.cur=1;p.loadCur();g.mission.refresh(true)}')
     else: tap('#tcSkip'); wait(3.5)
     if mp == 4: J('''(()=>{const g=__game; g.intro.skip(); const p=g.player; p.pos.set(-195,0,-318); p.y=p.pos.y=g.heightAt(-195,-318); p.inv[1]={type:'m4',mag:30,reserve:120}; p.cur=1; p.loadCur(); p.yaw=0; g.chunks.update(-195,-318,true);})()''')
     J('()=>{const g=__game,p=g.player; g.daze=0; setInterval(()=>{p.hp=100;p.protectT=9},100)}'); wait(1); pic('play')

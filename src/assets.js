@@ -54,7 +54,7 @@ export function drawUsFlag() {
   for (let r = 0; r < 5; r++) for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(7 + k * 12.5 + (r % 2) * 6, 6 + r * 10.5, 2.2, 0, 7); g.fill(); }
   return c;
 }
-function drawNkFlag() {
+export function drawNkFlag() {
   const c = document.createElement('canvas'); c.width = 400; c.height = 200; const g = c.getContext('2d');
   g.fillStyle = '#024fa2'; g.fillRect(0, 0, 400, 200); g.fillStyle = '#fff'; g.fillRect(0, 34, 400, 132);
   g.fillStyle = '#ed1c27'; g.fillRect(0, 40, 400, 120); g.fillStyle = '#fff'; g.beginPath(); g.arc(150, 100, 45, 0, 7); g.fill();

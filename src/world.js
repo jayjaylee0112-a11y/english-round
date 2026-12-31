@@ -8,9 +8,9 @@ import { height4, BOUNDS4 } from './world4.js';
 import { height5, BOUNDS5 } from './world5.js';
 import { height6, BOUNDS6 } from './world6.js';
 
-import { height7 } from './world7.js';
+import { height7, floor7 } from './world7.js';
 export const MAPSTATE = { id: 1 };
-export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); if (id === 5) Object.assign(BOUNDS, BOUNDS5); if (id === 6) Object.assign(BOUNDS, BOUNDS6); if (id === 7) Object.assign(BOUNDS, { minX: -1440, maxX: 1440, minZ: -1440, maxZ: 1440 }); }
+export function setMap(id) { MAPSTATE.id = id; if (id === 2) Object.assign(BOUNDS, BOUNDS2); if (id === 3) Object.assign(BOUNDS, BOUNDS3); if (id === 4) Object.assign(BOUNDS, BOUNDS4); if (id === 5) Object.assign(BOUNDS, BOUNDS5); if (id === 6) Object.assign(BOUNDS, BOUNDS6); if (id === 7) Object.assign(BOUNDS, { minX: -492, maxX: 492, minZ: -492, maxZ: 492 }); }
 
 export const BOUNDS = { minX: -40, maxX: 40, minZ: -110, maxZ: 46 };
 // hills: 89고지 (west), 112고지 (east), 147고지 (objective), plus the berm the enemy tank hides behind
@@ -25,7 +25,7 @@ const sstep = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 export const roadX = z => 3 + Math.sin(z * 0.05) * 2;
 // underground spaces (subway station): floors used only by whoever is below the surface there (or always, for the stairwell)
 export const UNDER = { zones: [] };
-export function groundAt(x, z, y) { const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || (u.near ? y < u.floor(x, z) + 4.2 : y < h - 1.2))) return u.floor(x, z); return h; }
+export function groundAt(x, z, y) { if (MAPSTATE.id === 7) return floor7(x, z, y); const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || (u.near ? y < u.floor(x, z) + 4.2 : y < h - 1.2))) return u.floor(x, z); return h; }
 // inside a walkable underground space (so rays and bullets aren't stopped by the terrain above it)
 export function underFloor(x, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) return u.floor(x, z); return null; }
 export function openUnder(x, y, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) { const f = u.floor(x, z); if (y > f - 0.4 && y < (u.ceil ? u.ceil(x, z) : f + 4.5)) return true; } return false; }

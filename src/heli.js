@@ -2,7 +2,7 @@
 // makeHeli(): just the model. Heli: one that waits in the sky, comes down when somebody walks up to it, and can be flown (Z).
 // Controls: W/S forward/back · A/D sideways · Space up · C down · mouse turns · click machine guns · G or right click rockets · V view · Z out
 import * as THREE from 'three';
-import { toonRamp } from './assets.js';
+import { toonRamp, drawNkFlag } from './assets.js';
 import { heightAt as landAt, rayWorld, BOUNDS, MAPSTATE } from './world.js';
 import { wet } from './world6.js';
 import { sfx } from './audio.js';
@@ -24,12 +24,16 @@ let flagT = null; export function taegukTex() {
   const tri = (ang, bars) => { x.save(); x.translate(96, 64); x.rotate(ang); x.fillStyle = '#000'; bars.forEach((b, i) => { const q = 58.7 + (i - 1) * 8 - 2.67; if (b) x.fillRect(q, -16, 5.33, 32); else { x.fillRect(q, -16, 5.33, 14.67); x.fillRect(q, 1.33, 5.33, 14.67); } }); x.restore(); }; const d = Math.atan2(2, 3); tri(Math.PI + d, [1, 1, 1]); tri(d, [0, 0, 0]); tri(-d, [0, 1, 0]); tri(Math.PI - d, [1, 0, 1]);
   flagT = new THREE.CanvasTexture(c); flagT.colorSpace = THREE.SRGBColorSpace; return flagT;
 }
-export function makeHeli() {
-  const g = new THREE.Group(), body = new THREE.Mesh(P.heli_body, mat), rotor = new THREE.Group(), tail = new THREE.Group(); g.add(body); { const core = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.75, 9.6), new THREE.MeshBasicMaterial({ color: 0x0c1012 })); core.position.set(0, 1.95, -1.2); core.userData.outlineParameters = { visible: false }; g.add(core); }   // a dark solid inside, so no window looks right through
-  rotor.add(new THREE.Mesh(P.heli_rotor, mat)); rotor.position.set(...HUB); g.add(rotor); tail.add(new THREE.Mesh(P.heli_tail, mat)); tail.position.set(...TAIL); g.add(tail);
+let nkMat = null, nkFlag = null;
+// nk: the one of the Scorpion unit (map 7), dark olive with the North Korean flag on both sides, below and on the tail
+export function makeHeli(nk = false) {
+  if (nk && !nkMat) { nkMat = mat.clone(); nkMat.color.setRGB(2.3, 2.45, 1.75); nkMat.emissive.set(0x10140a); nkFlag = new THREE.CanvasTexture(drawNkFlag()); nkFlag.colorSpace = THREE.SRGBColorSpace; nkFlag.anisotropy = 4; } const mat0 = nk ? nkMat : mat;
+  const g = new THREE.Group(), body = new THREE.Mesh(P.heli_body, mat0), rotor = new THREE.Group(), tail = new THREE.Group(); g.add(body); { const core = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.75, 9.6), new THREE.MeshBasicMaterial({ color: 0x0c1012 })); core.position.set(0, 1.95, -1.2); core.userData.outlineParameters = { visible: false }; g.add(core); }   // a dark solid inside, so no window looks right through
+  rotor.add(new THREE.Mesh(P.heli_rotor, mat0)); rotor.position.set(...HUB); g.add(rotor); tail.add(new THREE.Mesh(P.heli_tail, mat0)); tail.position.set(...TAIL); g.add(tail);
   // the turning blades melt into a faint disc
   const disc = new THREE.Mesh(new THREE.CircleGeometry(8.6, 28), new THREE.MeshBasicMaterial({ color: 0x20242a, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide })); disc.rotation.x = -Math.PI / 2; disc.position.set(HUB[0], HUB[1] + 0.75, HUB[2]); disc.userData.outlineParameters = { visible: false }; g.add(disc);
-  for (const s of [-1, 1]) { const t = decal('대한민국 육군', 3.0, 0.62); t.position.set(s * 1.02, 2.35, 5.0); t.rotation.y = s * (Math.PI / 2 + 0.13); g.add(t); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.6), new THREE.MeshBasicMaterial({ map: taegukTex() })); f.position.set(s * 1.36, 2.9, -4.3); f.rotation.y = s * Math.PI / 2; f.userData.outlineParameters = { visible: false }; g.add(f); }
+  if (nk) { const F = (w, x, y, z, rx, ry) => { const f = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), new THREE.MeshBasicMaterial({ map: nkFlag, side: THREE.DoubleSide })); f.position.set(x, y, z); f.rotation.set(rx, ry, 0); f.userData.outlineParameters = { visible: false }; g.add(f); }; for (const s of [-1, 1]) { F(3.0, s * 2.61, 1.22, -1.2, 0, s * Math.PI / 2); F(1.5, s * 1.36, 2.42, -3.6, 0, s * Math.PI / 2); const t = decal('전갈부대', 2.9, 0.72, '#ffe9a0'); t.position.set(s * 1.04, 2.35, 5.0); t.rotation.y = s * (Math.PI / 2 + 0.13); g.add(t); } F(4.4, 0, 0.6, -1.2, Math.PI / 2, 0); }
+  else for (const s of [-1, 1]) { const t = decal('대한민국 육군', 3.0, 0.62); t.position.set(s * 1.02, 2.35, 5.0); t.rotation.y = s * (Math.PI / 2 + 0.13); g.add(t); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.6), new THREE.MeshBasicMaterial({ map: taegukTex() })); f.position.set(s * 1.36, 2.9, -4.3); f.rotation.y = s * Math.PI / 2; f.userData.outlineParameters = { visible: false }; g.add(f); }
   g.rotation.order = 'YXZ'; g.userData.rotor = rotor; g.userData.tail = tail; g.userData.disc = disc; return g;
 }
 export function spinHeli(g, dt, k = 1) { g.userData.rotor.rotation.y += dt * 27 * k; g.userData.tail.rotation.x += dt * 34 * k; g.userData.disc.visible = k > 0.5; }

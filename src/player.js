@@ -127,7 +127,7 @@ export class Player {
     this.shields--; sfx.pickup(); g.hud.toast(`방패 설치! C로 앉으면 총알을 막아요 (남은 방패 ${this.shields})`);
   }
   get hasRPG() { return this.inv.some(w => w && w.type === 'rpg'); }
-  resetInventory() { this.shields = 3; this.zip = null; this.aboard = null; this.akScope = false; this.proneK = 0; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
+  resetInventory() { this.shields = 3; this.zip = null; this.climb = null; this.nearUse = null; this.aboard = null; this.akScope = false; this.proneK = 0; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
   saveCur() { const w = this.inv[this.cur]; if (!w) return; if (w.type === 'rpg') { w.mag = this.rpgLoaded; w.reserve = this.rpgAmmo; } else { w.mag = this.mag; w.reserve = this.reserve; } }
   loadCur() {
     const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = (this.weapon === 'ak' && this.akScope ? WEAPONS.akS : WEAPONS[this.weapon]) || WEAPONS.m4;
@@ -178,9 +178,9 @@ export class Player {
     if (this.aboard && this.aboard.kind === 'heli') return;
     if (this.inVehicle) { this.inVehicle.damage(n * 0.2, game); return; }
     if (this.inJet && this.inJet.isHeli && !this.inJet.dead) { this.inJet.hit(n * 0.35, fromPos); return; }
-    if (game.map >= 3) { if (this.protectT > 0) return; n *= game.intro && game.intro.active ? 0.12 : (game.mission.playerDmg ?? 0.45) * (this.zip || this.aboard ? 0.4 : 1); } // easier on the long map; spawn protection after respawn
+    if (game.map >= 3) { if (this.protectT > 0) return; n *= game.intro && game.intro.active && !game.intro.base ? 0.12 : (game.mission.playerDmg ?? 0.45) * (this.zip || this.aboard ? 0.4 : 1); } // easier on the long map; spawn protection after respawn
     this.hp -= n; this.regenT = 4; sfx.hurt(); game.hud.damageFrom(fromPos);
-    if (this.hp <= 0) { this.hp = 0; this.alive = false; if (this.zip) { this.zip = null; setWind(0); } this.aboard = null; game.onPlayerDeath(); }
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; this.climb = null; if (this.zip) { this.zip = null; setWind(0); } this.aboard = null; game.onPlayerDeath(); }
   }
 
   // tank next to / above us: 0 none, 1 beside it, 2 under the hull
@@ -210,6 +210,7 @@ export class Player {
   }
   // riding the zipline from Namsan: hands-free, so aiming and shooting still work
   zipMove(dt, inp) {
+    if (this.zip.a) { this.crouch = false; this.crouchK *= 0.8; this.proneK = 0; this.sprint = false; this.ads = inp.ads && !this.reloading; this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12); this.game.mission.zipRide(this, dt); return; }
     const z = this.zip, g = this.game; this.crouch = false; this.crouchK *= 0.8; this.proneK = 0; this.sprint = false; this.ads = inp.ads && !this.reloading; this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
     z.lift = Math.min(1, z.lift + dt * 1.4); if (z.lift >= 1) { const Z = ZIPS4[z.k], L = zipLen(z.k), left = (1 - z.t) * L; z.v = left < 45 ? Math.max(9, z.v - dt * 22) : Math.min(Z.max, z.v + dt * 12); z.t += z.v * dt / L; }
     const c = zipAt(z.k, Math.min(1, z.t)), k = z.lift * z.lift * (3 - 2 * z.lift); c.y -= 3.0; this.pos.set(z.x0 + (c.x - z.x0) * k, 0, z.z0 + (c.z - z.z0) * k); if (z.t > 0) this.pos.set(c.x, 0, c.z); this.y = z.y0 + (c.y - z.y0) * k; this.pos.y = this.y;
@@ -237,7 +238,7 @@ export class Player {
     }
     this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + this.recoil * dt * 0));
     // --- move ---
-    if (this.aboard) this.rideMove(dt, inp); else if (this.zip) this.zipMove(dt, inp); else {
+    if (this.aboard) this.rideMove(dt, inp); else if (this.climb) this.game.mission.climbMove(this, dt, inp); else if (this.zip) this.zipMove(dt, inp); else {
     const over = this.tankOver(); this.crouch = inp.crouch || (over === 2 && this.proneK > 0.5); const prone = this.crouch && over > 0;
     this.proneK += ((prone ? 1 : 0) - this.proneK) * Math.min(1, dt * 9); this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
     this.ads = inp.ads && !this.reloading && !(this.weapon === 'rpg' && this.rpgReload); this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
@@ -278,6 +279,7 @@ export class Player {
     this.nearTank = null; this.nearJet = null; this.nearZip = null; this.nearRide = game.map === 6 && !game.mp ? game.mission.nearRide(this) : null; if (game.map === 4 && !this.zip && !this.nearDrop) { const k = ZIPS4.findIndex(z => Math.hypot(this.pos.x - z.pts[0][0], this.pos.z - z.pts[0][1]) < 6); if (k >= 0) this.nearZip = { k, name: ZIPS4[k].name, to: ZIPS4[k].to }; }
     if (!this.nearRide && game.heli && game.heli.canBoard(this)) this.nearJet = game.heli; else if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
     if (!this.nearDrop && (!game.mp || game.mission.br)) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2 && !(game.mission.br && game.mission.busy(v))) { this.nearTank = v; break; }
+    this.nearUse = game.mission.br ? game.mission.useNear(this, inp) : null; if (inp.interact && this.nearUse) { this.nearUse.act(); return; }
     const MT = game.mission.mortars; this.nearMortar = MT && !this.nearDrop && !this.nearRide && !this.nearJet && !this.nearTank && !this.nearZip ? MT.near(this) : null;
     if (inp.interact && this.nearMortar) MT.use(this.nearMortar, this);
     else if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);

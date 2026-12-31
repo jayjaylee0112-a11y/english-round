@@ -31,7 +31,7 @@ export class HUD {
   damageFrom(pos) { this.vig = Math.min(1, this.vig + 0.45); this.dmg.push({ pos: pos.clone(), t: 1.2 }); }
   kill(name, head, by = 'player', vehicle = false, killer = null) {
     const d = document.createElement('div'); d.className = 'feedItem' + (by === 'foe' ? ' lost' : '');
-    const who = by === 'ally' ? '<b class="ally">아군 전차</b>' : by === 'squad' ? `<b class="ally">${cleanTxt(killer) || '아군'}</b>` : by === 'foe' ? `<b class="foe">${killer || '북한군'}</b>` : '<b class="me">특전사 (나)</b>';
+    const who = by === 'ally' ? '<b class="ally">아군 전차</b>' : by === 'squad' ? `<b class="ally">${cleanTxt(killer) || '아군'}</b>` : by === 'foe' ? `<b class="foe">${killer || '북한군'}</b>` : `<b class="me">${this.g.mission.br ? '나' : '특전사 (나)'}</b>`;
     const gun = by === 'ally' || by === 'tank' ? '120mm 포' : by === 'squad' ? (this.squadGun || '소총') : by === 'foe' ? (vehicle ? '125mm 포' : '공격') : vehicle ? 'RPG-7' : this.g.player.wdef.name;
     name = cleanTxt(name); d.innerHTML = `${who} <span class="gun">${gun}${head ? ' <i>✚ 헤드샷</i>' : ''}</span> <b class="${by === 'foe' ? 'ally' : 'foe'}">${name}</b>`;
     this.el.feed.prepend(d); while (this.el.feed.children.length > 5) this.el.feed.lastChild.remove(); setTimeout(() => d.classList.add('out'), 3500); setTimeout(() => d.remove(), 4200);
@@ -90,10 +90,10 @@ export class HUD {
     else if (p.weapon === 'none') { this.text(this.el.wpn, '맨손'); this.text(this.el.mag, '-'); this.text(this.el.res, ''); }
     else { this.text(this.el.wpn, p.wdef.name); this.text(this.el.mag, p.mag); this.text(this.el.res, p.reserve); this.el.mag.classList.toggle('low', p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25))); }
     this.renderInv(p);
-    const nd = p.nearDrop; this.el.pick.style.display = (nd || p.nearTank || p.nearJet || p.nearZip || p.nearRide || p.nearMortar || tv) && p.alive ? 'block' : 'none';
+    const nd = p.nearDrop; this.el.pick.style.display = (nd || p.nearUse || p.nearTank || p.nearJet || p.nearZip || p.nearRide || p.nearMortar || tv) && p.alive ? 'block' : 'none';
     if (!tv && !nd && p.nearMortar) { this.html(this.el.pick, this.g.mission.mortars.text(p.nearMortar)); return; }
     if (!tv && !nd && p.nearRide) { this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearRide.text}`); return; }
-    if (!tv && !nd && p.nearZip) { this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearZip.name} 타기 → ${p.nearZip.to}`); return; }
+    if (!tv && p.nearUse) { this.html(this.el.pick, `<kbd>${p.nearUse.door && !document.body.classList.contains('touch') ? 'E' : 'Z'}</kbd> ${p.nearUse.text}`); return; } if (!tv && !nd && p.nearZip) { this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearZip.name} 타기 → ${p.nearZip.to}`); return; }
     if (!tv && p.nearJet && (p.nearJet.isHeli || !nd)) { this.html(this.el.pick, p.nearJet.isHeli ? '<kbd>Z</kbd> 헬기 직접 조종하기' : '<kbd>Z</kbd> KF-16 전투기 탑승'); return; }
     if (tv) this.html(this.el.pick, tv.gun === 'mg' ? '<kbd>Z</kbd> 하차 · <kbd>우클릭</kbd> 확대' : '<kbd>Z</kbd> 하차 · <kbd>우클릭</kbd> 조준경');
     else if (!nd && p.nearTank) this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearTank.name} 탑승 <small>(장갑 ${Math.round(p.nearTank.hp / p.nearTank.maxHp * 100)}%)</small>`);
