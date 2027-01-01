@@ -165,22 +165,23 @@ export class Intro {
     cam.position.set(this.pp.x, fy + 1.62 + Math.sin(this.t * 1.7) * 0.02, this.pp.z); cam.rotation.set(this.pitch, this.yaw, Math.sin(this.t * 0.8) * 0.01, 'YXZ'); cam.updateMatrixWorld();
   }
   jump() {
-    const g = this.game, p = g.player; this.stage = 'fall'; this.t = 0; this.hint('고도 <b>250 m</b> 쯤에서 <kbd>/</kbd> 낙하산 펼치기 · <kbd>WASD</kbd> 방향 조종');
+    const g = this.game, p = g.player; this.stage = 'fall'; this.t = 0; this.hint('고도 <b>250 m</b>에서 낙하산이 저절로 펴져요 · <kbd>WASD</kbd> 방향 조종');
     this.showPick(!!this.picks);   // the weapon can still be changed until the parachute opens
     const start = this.dropPos = new THREE.Vector3(this.dropXZ[0], 0, this.dropXZ[1]); const ground = heightAt(start.x, start.z);
     p.pos.set(start.x, ground + 700, start.z); p.y = p.pos.y; this.fv = new THREE.Vector3(0, -2, -24); // still carrying the aircraft's speed (it flies north, -z)
     p.yaw = 0; p.pitch = 0.25; this.lookBackT = 1.6;
     this.c17.visible = true; this.c17.position.set(start.x, p.pos.y + 14, start.z - 40); this.c17.rotation.set(0, 0, 0); this.c17yaw = 0; this.c17bank = 0;
     this.clouds.visible = true; this.clouds.position.set(start.x, ground, start.z - 120); for (const c of this.cloudList) c.position.y = c.userData.h;
-    g.hud.banner(this.picks ? 'Cole 대위: "고도 250에서 낙하산 펴라!"' : '강하!', this.picks ? 'Open your chute at 250 meters! — / 키' : '/ 키로 낙하산을 펴라 — 안 펴면 죽는다');
+    g.hud.banner(this.picks ? 'Cole 대위: "고도 250에서 낙하산이 펴진다!"' : '강하!', this.picks ? 'Your chute opens at 250 meters!' : '낙하산은 저절로 펴진다');
     if (g.chunks) g.chunks.update(p.pos.x, p.pos.z, true);
     if (this.picks && !g.mp && g.mission) for (const m of g.mission.buddies || []) m.jump(p, this.chute);   // Miller and Kang fell out right in front of you
   }
   eject(pos, vel) { // bail out of the fighter: straight into freefall, keep weapons on landing
     const g = this.game, p = g.player; this.active = true; this.stage = 'fall'; this.t = 0; this.chuteOpen = false; this.keepInv = true; this.chute.visible = false; this.cloudK = 0; this.lookBackT = 0;
-    p.pos.copy(pos); p.y = pos.y; this.fv = vel.clone(); p.pitch = -0.3; sfx.boom(4); g.hud.banner('비상 탈출!', '/ 키로 낙하산을 펴라'); this.hint('<kbd>/</kbd> 낙하산 펼치기 · <kbd>WASD</kbd> 방향 조종');
+    p.pos.copy(pos); p.y = pos.y; this.fv = vel.clone(); p.pitch = -0.3; sfx.boom(4); g.hud.banner('비상 탈출!', '낙하산은 저절로 펴진다'); this.hint('<kbd>WASD</kbd> 방향 조종');
   }
   // -------- freefall & canopy --------
+  get autoAt() { return 250; }
   updateFall(dt, inp) {
     const g = this.game, p = g.player, cam = g.camera;
     p.yaw -= inp.dx; p.pitch = Math.max(-1.45, Math.min(1.0, p.pitch - inp.dy));
@@ -192,9 +193,9 @@ export class Intro {
       this.fv.y = Math.max(-52, this.fv.y - 9.8 * dt); // terminal velocity
       const steer = V().addScaledVector(f, inp.mz).addScaledVector(r, inp.mx); this.fv.x += steer.x * 9 * dt; this.fv.z += steer.z * 9 * dt;
       const hs = Math.hypot(this.fv.x, this.fv.z); const drag = hs > 16 ? 0.9 : 0.25; this.fv.x -= this.fv.x * drag * dt; this.fv.z -= this.fv.z * drag * dt;
-      if (inp.chute) this.openChute();
+      if (inp.chute || (alt < this.autoAt && this.t > 0.5)) this.openChute();   /* "/" only opens it earlier */
       setWind(0.65, 0.85); g.shake = Math.max(g.shake, 0.05);
-      if (alt < 255 && Math.sin(this.t * 10) > 0) this.hint('<b style="color:#ff6a5a">고도 250 m — 지금 <kbd>/</kbd> 를 눌러 낙하산을 펴라!</b>'); else if (alt < 255) this.hint(''); else if (alt < 600) this.hint('<b style="color:#ffd36a">곧 250 m — 낙하산 준비</b> (<kbd>/</kbd>)');
+      if (this.stage === 'fall' && alt < 600 && alt >= this.autoAt && this.autoAt) this.hint('<b style="color:#ffd36a">곧 250 m — 낙하산이 저절로 펴진다</b>');
     } else {
       this.chuteK = Math.min(1, this.chuteK + dt * 0.65); const ck = this.chuteK * this.chuteK * (3 - 2 * this.chuteK); this.chute.scale.set(0.15 + 0.85 * ck, 0.3 + 0.7 * ck, 0.15 + 0.85 * ck);
       const fwd = inp.mz > 0 ? 8 : inp.mz < 0 ? 0.5 : 3.5; const want = f.clone().multiplyScalar(fwd).addScaledVector(r, inp.mx * 3);

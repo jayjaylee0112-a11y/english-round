@@ -276,6 +276,7 @@ export class Player {
     if (inp.shield) this.deployShield();
     if (inp.scopeT && this.weapon === 'ak') { this.akScope = !this.akScope; this.wdef = this.akScope ? WEAPONS.akS : WEAPONS.ak; this.game.hud.banner(this.akScope ? 'AK-Ø 저격 모드' : 'AK-Ø 돌격 모드', this.akScope ? '조준경 장착 · 한 발 한 발 강하게 (B: 돌격 모드)' : '빠른 연사 (B: 저격 모드)'); }
     this.nearDrop = this.game.mission.nearestDrop(this.pos);
+    if (this.nearDrop && this.alive) { const d = this.nearDrop, k = this.inv.findIndex(w => w && w.type === d.type); if (k >= 0 && (k === this.cur ? this.reserve : this.inv[k].reserve) < WEAPONS[d.type].maxRes) { game.mission.takeDrop(d); this.nearDrop = null; } }   /* the same gun as yours: its ammunition, no key needed */
     this.nearTank = null; this.nearJet = null; this.nearZip = null; this.nearRide = game.map === 6 && !game.mp ? game.mission.nearRide(this) : null; if (game.map === 4 && !this.zip && !this.nearDrop) { const k = ZIPS4.findIndex(z => Math.hypot(this.pos.x - z.pts[0][0], this.pos.z - z.pts[0][1]) < 6); if (k >= 0) this.nearZip = { k, name: ZIPS4[k].name, to: ZIPS4[k].to }; }
     if (!this.nearRide && game.heli && game.heli.canBoard(this)) this.nearJet = game.heli; else if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
     if (!this.nearDrop && (!game.mp || game.mission.br)) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2 && !(game.mission.br && game.mission.busy(v))) { this.nearTank = v; break; }
@@ -290,7 +291,7 @@ export class Player {
     this.switchT = Math.max(0, (this.switchT || 0) - dt);
     if (GUN_KINDS.includes(this.weapon)) {
       if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { this.reloading = 0; const need = this.wdef.mag - this.mag, take = Math.min(need, this.reserve); this.mag += take; this.reserve -= take; this.vm.play('Idle', { fade: 0.25 }); } }
-      if ((inp.reload && this.mag < this.wdef.mag && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && inp.fire)) {
+      if ((inp.reload && this.mag < this.wdef.mag && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && !(this.switchT > 0))) {
         this.reloading = this.wdef.reload; this.vm.play('Reload', { once: true, speed: 3.3 / this.wdef.reload, fade: 0.15 }); sfx.reload();
       }
       if ((this.wdef.semi ? inp.firePressed : inp.fire) && !this.reloading && this.fireCd <= 0 && !this.sprint && !this.switchT) {

@@ -14,8 +14,8 @@ export const INFO = {
     win: ['We are still here. We held the line.', '우리는 살아남았다. 끝까지 지켜 냈다.'] },
   4: { mode: 'origin', ch: 'CHAPTER 1-1', no: '1-1장', ko: '서울 탈환', en: 'TAKE BACK SEOUL', place: '서울 용산 → 시청', time: '13~15분', stars: 4, brief: 'C-17에서 뛰어내려 용산에 내린다. 남산을 지나 서울광장까지, 빼앗긴 도시를 되찾아라.',
     lines: [['We are going home. We are taking Seoul back.', '집으로 간다. 서울을 되찾는다.'], ['This street used to be full of people.', '이 거리는 사람들로 가득했다.'], ['The tower is still standing. So are we.', '탑은 아직 서 있다. 우리도 그렇다.'], ['Turn the lights of the city back on.', '이 도시의 불을 다시 켜자.']],
-    plan: [['밤하늘 강하', `C-17에서 뛰어내리고, 250 m에서 ${k('/', '낙하산')} 로 낙하산을 펴요.`], ['박물관 방어', '착지하면 북한군 약 100명이 한 번에 밀려와요.'], ['남산으로', '용산을 지나 케이블을 타고 N서울타워로 가서 첫 번째 코어를 부숴요.'], ['서울광장', '집라인으로 세종대로에 내려 시청역 지하 요새를 뚫고 두 번째 코어를 부수면 승리!']],
-    tips: [`바닥의 노란 화살표가 길이에요. <span class="kK">(<kbd>H</kbd> 로 켜고 꺼요)</span>`, `어두우면 땅에서 ${k('/', '야투경')} 로 야간투시경을 써요.`, `전차가 노리면 엄폐하고, RPG 3발이면 부서져요.`, '길가의 빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 주황색 낙하산으로 보급품이 떨어져요.'],
+    plan: [['밤하늘 강하', `C-17에서 뛰어내려요. 낙하산은 250 m에서 저절로 펴져요.`], ['박물관 방어', '착지하면 북한군 약 100명이 한 번에 밀려와요.'], ['남산으로', '용산을 지나 케이블을 타고 N서울타워로 가서 첫 번째 코어를 부숴요.'], ['서울광장', '집라인으로 세종대로에 내려 시청역 지하 요새를 뚫고 두 번째 코어를 부수면 승리!']],
+    tips: [`바닥의 노란 화살표가 길이에요.`, `어두우면 땅에서 ${k('/', '야투경')} 로 야간투시경을 써요.`, `전차가 노리면 엄폐하고, RPG 3발이면 부서져요.`, '길가의 빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 주황색 낙하산으로 보급품이 떨어져요.'],
     win: ['The lights of Seoul are on again.', '서울의 불이 다시 켜졌다.'] },
   6: { mode: 'origin', ch: 'CHAPTER 1-2', no: '1-2장', ko: '인천 탈환', en: 'THE INCHEON LANDING', place: '영종도 · 인천국제공항', time: '12~14분', stars: 4, brief: '항공모함에서 출발해 마시안 해변에 상륙한다. 공항을 되찾아 사람들에게 돌아갈 길을 열어라.',
     lines: [['The sea is cold. The beach is waiting.', '바다는 차갑고, 해변은 기다린다.'], ['One airport. One morning. One chance.', '공항 하나. 아침 하나. 기회도 한 번.'], ['They were waiting for a plane that never came.', '그들은 오지 않는 비행기를 기다리고 있었다.'], ['We came back for them.', '우리는 그들을 위해 돌아왔다.']],
@@ -68,7 +68,7 @@ export function setupMenu(game, { settings, save, soloMode, version, test }) {
   // the settings stand in the menu and, while the game is paused, in the pause screen
   const setHome = $('p-set'), box = $('setBox');
   function records() {
-    const got = MEDALS.filter(m => F.d.medals[m[0]]).length; $('p-rec').innerHTML = ORDER.map(m => { const r = F.d.rec[m] || {}, q = INFO[m]; return `${m === 5 || m === 7 ? `<div class="hh">${MODES[q.mode].en}</div>` : ''}<div class="rec"><div class="r${r.rank ? '' : ' no'}">${r.rank || '–'}</div><b>${q.ko}</b><span class="v">${r.best ? r.best.toLocaleString() + '점' : '아직 없음'}</span><span>${r.plays ? `${r.plays}번 도전 · ${r.wins || 0}번 성공${r.place ? ` · 최고 ${r.place}위` : ''}` : q.place}</span><span class="v" style="font-weight:600;color:#aeb3b9">${r.time ? '가장 빠른 성공 ' + clock(r.time) : ''}</span></div>`; }).join('') +
+    const got = MEDALS.filter(m => F.d.medals[m[0]]).length; $('p-rec').innerHTML = ORDER.map(m => { const r = F.d.rec[m] || {}, q = INFO[m]; return `${m === 5 || m === 7 ? `<div class="hh">${MODES[q.mode].en}</div>` : ''}<div class="rec"><div class="r${r.rank ? '' : ' no'}">${r.rank || '–'}</div><b>${q.ko}</b><span class="v">${r.best ? r.best.toLocaleString() + '점' : '아직 없음'}</span><span>${[r.wins ? r.wins + '번 성공' : '', r.place ? `최고 ${r.place}위` : ''].filter(Boolean).join(' · ') || q.place}</span><span class="v" style="font-weight:600;color:#aeb3b9">${r.time ? '가장 빠른 성공 ' + clock(r.time) : ''}</span></div>`; }).join('') +
       `<div class="hh">훈장<em>${got} / ${MEDALS.length}</em></div><div class="medals">${MEDALS.map(m => medalHtml(m, F.d.medals[m[0]])).join('')}</div><p class="note">기록과 훈장은 이 컴퓨터의 이 브라우저에만 저장돼요.</p>`;
   }
   // ---------- what do you think? (copied to the clipboard, nothing is sent) ----------

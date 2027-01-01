@@ -14,7 +14,7 @@ const V3 = (x, z, y) => new THREE.Vector3(x, y ?? heightAt(x, z), z);
 import { STATION, UNDER_PATH, underStation } from './station.js';
 import { ROUTE4, FACT4, CPS4, NK_TANKS4, ROK_TANKS4, JEEPS4, TOP_RI4, ZIPS4, ESCORT4 } from './route4.js';
 
-// ---------- route guide: glowing chevrons on the ground from the player to the next objective (H toggles) ----------
+// ---------- route guide: glowing chevrons on the ground from the player to the next objective ----------
 export class RouteGuide {
   constructor(scene, route) {
     this.route = route;
@@ -24,7 +24,6 @@ export class RouteGuide {
     this.N = 110; this.mesh = new THREE.InstancedMesh(geo, mat, this.N); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.count = 0;
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.N * 3), 3);
     scene.add(this.mesh); this.on = true; this.t = 0; this.pts = [];
-    addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && (!window.__game || window.__game.state === 'play')) { this.on = !this.on; this.mesh.visible = this.on; } });   /* not while you write your name in the lobby */
   }
   // polyline from the player along the route toward route index tri
   plan(p, tri) {
@@ -259,7 +258,7 @@ export class Mission4 extends Mission3 {
     if (mp && mp.isClient) { this.clientUpdate(dt); } else { super.update(dt); this.assaultUpdate(dt); for (const b of this.buddies || []) b.tick(dt, this.g); }
     if ((this.barT = (this.barT || 0) - dt) <= 0) { this.barT = 0.25; squadBar(this); }
     const g = this.g, p = g.player; if (this.done || (mp && mp.isHost) || (g.intro && g.intro.active)) { if (this.guide) this.guide.mesh.count = 0; return; }
-    if (!this.guide) { this.guide = new RouteGuide(g.scene, this.ROUTE); g.hud.banner('경로 안내', '바닥의 노란 화살표를 따라가라 · H 키로 켜기/끄기'); }
+    if (!this.guide) { this.guide = new RouteGuide(g.scene, this.ROUTE); g.hud.banner('경로 안내', '바닥의 노란 화살표를 따라가라'); }
     if ((this.guideT = (this.guideT || 0) - dt) <= 0) { this.guideT = 0.3;
       this.planGuide(p.pos); }
     this.guide.update(dt, p.pos);
