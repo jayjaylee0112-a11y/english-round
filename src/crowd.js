@@ -36,7 +36,8 @@ export class Crowd {
     const m = new THREE.Mesh(g, this.material(mat)); m.name = 'crowd'; m.frustumCulled = false; m.matrixAutoUpdate = false; m.updateMatrixWorld = () => {}; m.visible = false; this.scene.add(m); k = { m, g, buf, a: buf.array, n: 0 }; a.set(geo, k); this.list.push(k); return k;
   }
   // get everything ready on the loading screen, so that nothing has to be compiled in the middle of a fight
-  prepare(template, geos) { const L = Crowd.fits({ model: template }); if (!L) return; if (!this.tex) this.init(L[0].skeleton.bones.length); for (const G of [L.map(o => o.geometry), ...geos]) if (G && G.length === L.length) L.forEach((o, i) => { this.kind(G[i], o.material); if (G !== geos[2]) { this.kind(this.tiny(G[i], L[0].skeleton.bones), o.material); } }); }
+  /* (the two halves of a template still have a skeleton each, they are only joined when a soldier is made: so Crowd.fits must not be asked here) */
+  prepare(template, geos) { const L = []; template.traverse(o => { if (o.isSkinnedMesh) L.push(o); }); if (!L.length || L.some(o => o.userData.hero || Array.isArray(o.material))) return; if (!this.tex) this.init(L[0].skeleton.bones.length); for (const G of [L.map(o => o.geometry), ...geos]) if (G && G.length === L.length) L.forEach((o, i) => { this.kind(G[i], o.material); if (G !== geos[2]) { this.kind(this.tiny(G[i], L[0].skeleton.bones), o.material); } }); }
   // a man 60 m away is 12 points tall. Corners less than a quarter of a point apart become one there (a finger, a buckle): the same picture with half the triangles
   tiny(geo, bones) {
     let g = this.small.get(geo); if (g !== undefined) return g; const A = geo.attributes, P = A.position, I = geo.index.array, W = A.skinWeight, J = A.skinIndex, U = A.uv, key = new Map(), to = new Int32Array(P.count).fill(-1), out = [], seen = new Set();
@@ -69,6 +70,7 @@ export class Crowd {
       { const P = s.lodParts; s.model.visible = !P || !P.rifle || P.rifle.visible && !s.dead || P.patch.some(q => q.visible); }   // nothing else on him to draw: three need not even look
       for (const q of L) { q.visible = false; const K = this.kind(s.far ? this.tiny(q.geometry, L[0].skeleton.bones) : q.geometry, q.material), a = K.a; let t = K.n++ * 13;
         for (let i = 0; i < 3; i++) { a[t++] = e[i]; a[t++] = e[4 + i]; a[t++] = e[8 + i]; a[t++] = e[i] * o.x + e[4 + i] * o.y + e[8 + i] * o.z + e[12 + i] - (i === 0 ? cx : i === 1 ? cy : cz); } a[t] = k; } }
+    if (this.warm && this.tex) for (const k of this.list) if (!k.n) k.a.fill(0, 0, 13 * (k.n = 1));   /* loading: every kind once, as a single point */
     for (const k of this.list) { k.m.visible = k.n > 0; k.g.instanceCount = k.n; if (k.n) { k.m.matrixWorld.makeTranslation(cx, cy, cz); k.buf.clearUpdateRanges(); k.buf.addUpdateRange(0, k.n * 13); k.buf.needsUpdate = true; } } if (dirty) this.tex.needsUpdate = true;
   }
 }

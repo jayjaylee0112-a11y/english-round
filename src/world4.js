@@ -1,9 +1,9 @@
 // Map 4 "서울 탈환": real Seoul (OpenStreetMap buildings, roads, parks) from the National Museum to Seoul City Hall.
 // The route is squeezed north–south between the key areas (coordinates already warped in seoul.json); Namsan is modelled by hand.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toonRamp } from './assets.js';
-import { mergeColored, propMat } from './world3.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { propMat } from './world3.js';
 import { rectPoly, pointInPoly } from './world.js';
 import { FACT4, CPS4, ROUTE4 } from './route4.js';
 import { SHOP, SignSoup, shopRow, dressSpot, box as sbox } from './shops.js';
@@ -64,13 +64,14 @@ export function height4(x, z) {
   if (!HCACHE) { HCACHE = new Float32Array(HW * HH).fill(NaN); }
   const fx = (x - HX0) / HC, fz = (z - HZ0) / HC; const i = Math.floor(fx), j = Math.floor(fz);
   if (i < 0 || j < 0 || i >= HW - 1 || j >= HH - 1) return exactH(x, z);
-  const tx = fx - i, tz = fz - j; const a = hcorner(i, j), b = hcorner(i + 1, j), c = hcorner(i, j + 1), d = hcorner(i + 1, j + 1);
+  const tx = fx - i, tz = fz - j; if (tx === 0 && tz === 0) return hcorner(i, j);
+  const a = hcorner(i, j), b = hcorner(i + 1, j), c = hcorner(i, j + 1), d = hcorner(i + 1, j + 1);
   return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
 function exactH(x, z) {
   if (!FLAT) FLAT = flatSites();
   let h = rawH(x, z);
-  for (const [cx, cz, r, hc, seg] of FLAT) { const d = seg ? Math.hypot(x - seg.x, z - Math.max(seg.z1, Math.min(seg.z0, z))) : Math.hypot(x - cx, z - cz); if (d < r * 1.6) { const k = sstep(Math.min(1, Math.max(0, (r * 1.6 - d) / (r * 0.6)))); h += (hc - h) * k; } }
+  for (const f of FLAT) { const r = f[2], seg = f[4], dx = x - (seg ? seg.x : f[0]), dz = z - (seg ? Math.max(seg.z1, Math.min(seg.z0, z)) : f[1]), d2 = dx * dx + dz * dz; if (d2 < r * r * 2.56) { const k = sstep(Math.min(1, Math.max(0, (r * 1.6 - Math.sqrt(d2)) / (r * 0.6)))); h += (f[3] - h) * k; } }
   return h;
 }
 // ---------- colours ----------
@@ -101,12 +102,18 @@ function grid(x0, z0, sx, sz, res, sunk) {
 
 // ---------- buildings / roads / trees for one chunk ----------
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3();
+const _m3 = new THREE.Matrix3(), FLATG = new WeakMap(), flatG = g => { let f = FLATG.get(g); if (!f) { const h = g.index ? g.toNonIndexed() : g; f = [h.attributes.position.array, h.attributes.normal.array]; FLATG.set(g, f); } return f; };   // shared shapes without an index: worked out once
 class Soup { // non-indexed, flat shaded, vertex coloured
-  constructor() { this.p = []; this.c = []; this.nrm = []; }
-  tri(a, b, c, col, n) { _e1.subVectors(b, a); _e2.subVectors(c, a); _n.crossVectors(_e1, _e2); if (n && _n.dot(n) < 0) { const t = b; b = c; c = t; _n.negate(); } _n.normalize();
-    for (const v of [a, b, c]) { this.p.push(v.x, v.y, v.z); this.c.push(col.r, col.g, col.b); this.nrm.push(_n.x, _n.y, _n.z); } }
+  constructor() { this.n = 0; this.P = new Float32Array(36864); this.C = new Float32Array(36864); this.N = new Float32Array(36864); }
+  room(k) { const need = this.n + k; let m = this.P.length; if (need <= m) return; while (m < need) m *= 2; for (const q of ['P', 'C', 'N']) { const a = new Float32Array(m); a.set(this[q].subarray(0, this.n)); this[q] = a; } }
+  tri(a, b, c, col, n) { _e1.subVectors(b, a); _e2.subVectors(c, a); _n.crossVectors(_e1, _e2); if (n && _n.dot(n) < 0) { const t = b; b = c; c = t; _n.negate(); } _n.normalize(); this.room(9);
+    const P = this.P, C = this.C, N = this.N; let k = this.n; for (let q = 0; q < 3; q++, k += 3) { const v = q ? q === 1 ? b : c : a; P[k] = v.x; P[k + 1] = v.y; P[k + 2] = v.z; C[k] = col.r; C[k + 1] = col.g; C[k + 2] = col.b; N[k] = _n.x; N[k + 1] = _n.y; N[k + 2] = _n.z; } this.n = k; }
   quad(a, b, c, d, col, n) { this.tri(a, b, c, col, n); this.tri(a, c, d, col, n); }
-  geo() { if (!this.p.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); return g; }
+  // a lamp post, a tree, a wreck: the shape is written straight into the arrays
+  prop(g, col, m) { const [p, q] = flatG(g), L = p.length, e = m.elements, s = _m3.getNormalMatrix(m).elements; this.room(L); const P = this.P, C = this.C, N = this.N, r = col.r, gr = col.g, bl = col.b; let k = this.n;
+    for (let i = 0; i < L; i += 3, k += 3) { const x = p[i], y = p[i + 1], z = p[i + 2], u = q[i], v = q[i + 1], w = q[i + 2]; P[k] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[k + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[k + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      const a = s[0] * u + s[3] * v + s[6] * w, b = s[1] * u + s[4] * v + s[7] * w, c = s[2] * u + s[5] * v + s[8] * w, l = 1 / (Math.sqrt(a * a + b * b + c * c) || 1); N[k] = a * l; N[k + 1] = b * l; N[k + 2] = c * l; C[k] = r; C[k + 1] = gr; C[k + 2] = bl; } this.n = k; }
+  geo() { if (!this.n) return null; const g = new THREE.BufferGeometry(), A = a => new THREE.BufferAttribute(a.slice(0, this.n), 3); g.setAttribute('position', A(this.P)); g.setAttribute('normal', A(this.N)); g.setAttribute('color', A(this.C)); return g; }
 }
 const cWall = new THREE.Color(), cTop = new THREE.Color(), cWin = new THREE.Color(), cRoof = new THREE.Color();
 export function extrude(S, P, base, top, wallHex, roofHex, windows = true, seed = 1) {
@@ -245,11 +252,12 @@ function shopFronts(S, G, b, o, zs, wallH, others, boxes, budget, low) {
     if (!nearRoute(mx, mz, 34 + L * 0.3)) continue; if (others.some(q => q !== b && Math.abs(q.cx - mx) < 60 && Math.abs(q.cz - mz) < 60 && inPolyP(q.P, mx + nx * 3.4, mz + nz * 3.4))) continue;   // a wall right in front: nobody would see it
     shopRow(S, G, ax, az, ux, uz, L, wallH, R, height4, boxes, rect, true); budget.n -= L; if (budget.w > 0 && L < 46) facade(S, ax, base4(b), az, ux, uz, L, low, R, budget); }
 }
-export function buildChunk4(i, j, skip) {
+/* a generator: every yield is a place where the game may go on with the next picture */
+function* chunkSteps(i, j, skip) {
   const key = i + ',' + j; const S = new Soup(), T = new TSoup(); const boxes = []; const props = []; const G = SHOP.ready ? new SignSoup() : null, budget = { n: 420, w: 380 }, around = SEOUL.bByChunk.get(key) || [];
   const R = rng(i * 7919 + j * 104729 + 3);
   for (const b of around) {
-    if (skip && skip(b)) continue; let kitO = null, kitZ = 1;
+    if (skip && skip(b)) continue; yield; let kitO = null, kitZ = 1;
     let base = 1e9; for (let k = 0; k < b.P.length; k += 2) base = Math.min(base, height4(b.P[k], b.P[k + 1]));
     let top = base + b.h, topMax = top; const pal = WALL[b.t] || WALL[7]; const col = pal[Math.floor(hash(i * 31 + b.P.length, j + Math.round(b.cx)) * pal.length)];
     if (!RUIN.ready) extrude(S, b.P, base - 1.5, top, col, b.h > 25 ? 0x5a5e66 : 0x6f6a62, b.h > 7, Math.round(b.cx * 7 + b.cz));
@@ -269,13 +277,13 @@ export function buildChunk4(i, j, skip) {
     bx.poly = b.P; boxes.push(bx);
     if (G && budget.n > 0) shopFronts(S, G, b, kitO, kitZ, topMax - base, around, boxes, budget, top - base);
   }
-  if (G) { if (!SPOTS) routeSpots(); const Rs = rng(i * 31 + j * 977 + 11); for (const [x, z, ux, uz, kind] of SPOTS.get(key) || []) dressSpot(kind, S, G, x, height4(x, z), z, ux, uz, Rs, boxes, rectBox); }
+  if (G) { if (!SPOTS) routeSpots(); const Rs = rng(i * 31 + j * 977 + 11); for (const [x, z, ux, uz, kind] of SPOTS.get(key) || []) { dressSpot(kind, S, G, x, height4(x, z), z, ux, uz, Rs, boxes, rectBox); yield; } }
   // roads as ribbons draped on the terrain
   const up = new THREE.Vector3(0, 1, 0), near = []; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) near.push(...(SEOUL.rByChunk.get(a + ',' + b) || []));
   // free of crossing roads (and, for the pavement, of houses, holes in the ground and things standing there)?
   const clear = (x, z, ux, uz, walk) => { for (const [w, ax, az, bx, bz] of near) { const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (w < 5 || l < 0.2 || Math.abs(dx * uz - dz * ux) / l < 0.32) continue; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (l * l))); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < w / 2 + (walk ? 1.6 : 0.6)) return false; } return !walk || !(blockedAt(x, z, 0.9) || HOLES.open.some(r => x > r[0] - 4 && x < r[1] + 4 && z > r[2] - 4 && z < r[3] + 4)); };
   for (const [w, ax, az, bx2, bz] of SEOUL.rByChunk.get(key) || []) {
-    const L = Math.hypot(bx2 - ax, bz - az); if (L < 0.2) continue; const det = w >= 3 && nearRoute((ax + bx2) / 2, (az + bz) / 2, 42 + L / 2); if (det) roadDetail(S, height4, ax, az, bx2, bz, w, clear); const hw = Math.abs(w) / 2, nx = -(bz - az) / L * hw, nz = (bx2 - ax) / L * hw; const steps = Math.max(1, Math.ceil(L / 6));
+    const L = Math.hypot(bx2 - ax, bz - az); if (L < 0.2) continue; yield; const det = w >= 3 && nearRoute((ax + bx2) / 2, (az + bz) / 2, 42 + L / 2); if (det) roadDetail(S, height4, ax, az, bx2, bz, w, clear); const hw = Math.abs(w) / 2, nx = -(bz - az) / L * hw, nz = (bx2 - ax) / L * hw; const steps = Math.max(1, Math.ceil(L / 6));
     for (let s = 0; s < steps; s++) { const t0 = s / steps, t1 = (s + 1) / steps; const x0 = ax + (bx2 - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx2 - ax) * t1, z1 = az + (bz - az) * t1;
       const y = (x, z) => height4(x, z) + 0.12;
       S.quad(new THREE.Vector3(x0 - nx, y(x0 - nx, z0 - nz), z0 - nz), new THREE.Vector3(x1 - nx, y(x1 - nx, z1 - nz), z1 - nz), new THREE.Vector3(x1 + nx, y(x1 + nx, z1 + nz), z1 + nz), new THREE.Vector3(x0 + nx, y(x0 + nx, z0 + nz), z0 + nz), w < 0 ? railCol : roadCol, up);
@@ -293,12 +301,12 @@ export function buildChunk4(i, j, skip) {
         const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = 0.95 * c + 2.2 * sn, hz = 0.95 * sn + 2.2 * c; { const bx = new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + 1.4, cz + hz)); bx.poly = rectPoly(cx, cz, 0.95, 2.2, ry); boxes.push(bx); } } }
   }
   // parked cars, left in the snow along the kerb: cover on both sides, the way itself stays open
-  { const Rc = rng(i * 613 + j * 9176 + 29); let left = 9; for (const [w, ax, az, bx, bz] of SEOUL.rByChunk.get(key) || []) { const L = Math.hypot(bx - ax, bz - az); if (w < 7 || L < 9) continue; const ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = 5; t < L - 4 && left > 0; t += 6.4) for (const g of [-1, 1]) { const r = Rc(), r2 = Rc(); if (r > 0.3) continue; const o = g * (w / 2 - 0.75), x = ax + ux * t - uz * o, z = az + uz * t + ux * o; if (nearRoute(x, z, 4) || !nearRoute(x, z, 45) || !clear(x + ux * 3, z + uz * 3, ux, uz, true) || !clear(x - ux * 3, z - uz * 3, ux, uz, true) || !clear(x, z, ux, uz, true) || boxes.some(b => x > b.min.x - 2.6 && x < b.max.x + 2.6 && z > b.min.z - 2.6 && z < b.max.z + 2.6 && !b.poly)) continue;
+  { const Rc = rng(i * 613 + j * 9176 + 29); let left = 9; for (const [w, ax, az, bx, bz] of SEOUL.rByChunk.get(key) || []) { const L = Math.hypot(bx - ax, bz - az); if (w < 7 || L < 9) continue; yield; const ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = 5; t < L - 4 && left > 0; t += 6.4) for (const g of [-1, 1]) { const r = Rc(), r2 = Rc(); if (r > 0.3) continue; const o = g * (w / 2 - 0.75), x = ax + ux * t - uz * o, z = az + uz * t + ux * o; if (nearRoute(x, z, 4) || !nearRoute(x, z, 45) || !clear(x + ux * 3, z + uz * 3, ux, uz, true) || !clear(x - ux * 3, z - uz * 3, ux, uz, true) || !clear(x, z, ux, uz, true) || boxes.some(b => x > b.min.x - 2.6 && x < b.max.x + 2.6 && z > b.min.z - 2.6 && z < b.max.z + 2.6 && !b.poly)) continue;
       let hit = false; for (const b of boxes) if (b.car && Math.hypot(b.car[0] - x, b.car[1] - z) < 5) { hit = true; break; } if (hit) continue;
       const ry = Math.atan2(ux, uz) + (g > 0 ? 0 : Math.PI) + (r2 - 0.5) * 0.12, tall = r2 > 0.68; car(S, height4, x, z, ry, carColor(Rc()), false, tall); left--; const y = height4(x, z), c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry)), hx = 0.9 * c + 2.2 * s, hz = 0.9 * s + 2.2 * c, bb = new THREE.Box3(new THREE.Vector3(x - hx, y - 0.3, z - hz), new THREE.Vector3(x + hx, y + 1.45, z + hz)); bb.poly = rectPoly(x, z, 0.9, 2.2, ry); bb.car = [x, z]; boxes.push(bb); } } }
   // crosswalks and traffic lights at the big intersections
   for (const nd of SEOUL.xByChunk.get(key) || []) {
-    const lit = R() < 0.5 ? 0 : 2;
+    yield; const lit = R() < 0.5 ? 0 : 2;
     for (const [dx, dz, rw] of nd.dirs) { const hw = rw / 2, d0 = hw + 2.5, px = -dz, pz = dx;
       for (let o = -hw + 0.5; o < hw - 0.4; o += 1.0) { const cx = nd.x + dx * d0 + px * o, cz = nd.z + dz * d0 + pz * o; const y = height4(cx, cz) + 0.16;
         S.quad(new THREE.Vector3(cx - px * 0.25 - dx * 1.5, y, cz - pz * 0.25 - dz * 1.5), new THREE.Vector3(cx + px * 0.25 - dx * 1.5, y, cz + pz * 0.25 - dz * 1.5), new THREE.Vector3(cx + px * 0.25 + dx * 1.5, y, cz + pz * 0.25 + dz * 1.5), new THREE.Vector3(cx - px * 0.25 + dx * 1.5, y, cz - pz * 0.25 + dz * 1.5), cZebra, up); }
@@ -308,54 +316,59 @@ export function buildChunk4(i, j, skip) {
   }
   // trees in parks / on Namsan
   const x0 = SEOUL.cx0 + i * CH4, z0 = SEOUL.cz0 + j * CH4; let nt = 0;
-  for (let gz = 0; gz < CH4 && nt < 75; gz += 8) for (let gx = 0; gx < CH4 && nt < 75; gx += 8) {
+  for (let gz = 0; gz < CH4 && nt < 75; gz += 8) for (let gx = 0; gx < CH4 && nt < 75; gx += 8) { if (!gx) yield;
     const x = x0 + gx + R() * 6, z = z0 + gz + R() * 6; const k = kindAt(x, z); if (k !== 1 && k !== 2) { R(); continue; } if (R() > (k === 2 ? 0.6 : 0.28)) continue; if (Math.abs(x - STRIP.x) < 40 && z < STRIP.z0 + 30 && z > STRIP.z1 - 30) continue; if (x > -236 && x < -212 && z > -410 && z < -394) continue;
     const y = height4(x, z), s = 0.8 + R() * 0.7; const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, s * (0.9 + R() * 0.5), s));
     const kind = k === 2 ? (R() < 0.75 ? TREES.pine : R() < 0.85 ? TREES.broad : TREES.burnt) : (R() < 0.7 ? TREES.broad : R() < 0.5 ? TREES.burnt : TREES.pine);
     m.multiply(new THREE.Matrix4().makeRotationY(R() * 6.28)); for (const [g, c] of kind) props.push({ geo: g, color: new THREE.Color(c), m }); nt++;
   }
-  const group = new THREE.Group();
-  const g1 = S.geo(); if (g1) group.add(new THREE.Mesh(g1, propMat));
-  if (props.length) { const pm = mergeColored(props); if (pm) group.add(pm); }
-  if (group.children.length > 1) { const merged = mergeGeometries(group.children.map(m => m.geometry), false); if (merged) { group.children.forEach(m => m.geometry.dispose()); group.clear(); group.add(new THREE.Mesh(merged, propMat)); } }
-  const tg = T.geo(); if (tg) group.add(new THREE.Mesh(tg, RUIN.mat));
+  const group = new THREE.Group(); let np = 0; for (const q of props) { S.prop(q.geo, q.color, q.m); if (++np % 40 === 0) yield; } yield;
+  const g1 = S.geo(); if (g1) group.add(new THREE.Mesh(g1, propMat)); yield;
+  const tg = T.geo(); if (tg) group.add(new THREE.Mesh(tg, RUIN.mat)); yield;
   const sg = G && G.mesh(); if (sg) group.add(sg);
   return { group, boxes };
 }
 
 // ---------- streaming ----------
+const without = (L, boxes) => { const s = new Set(boxes); let n = 0; for (let i = 0; i < L.length; i++) if (!s.has(L[i])) L[n++] = L[i]; L.length = n; };   // take these out of the list in one go
 export class ChunkManager4 {
   constructor(scene, colliders, skip) { this.scene = scene; this.colliders = colliders; this.skip = skip; this.chunks = new Map(); this.queue = []; this.center = [-99, -99]; this.dirty = false;
     bucket(); const b = SEOUL.d.bounds; this.far = new THREE.Mesh(grid(b[0] - 200, b[2] - 200, (b[1] - b[0]) + 400, (b[3] - b[2]) + 400, 40, true), groundMat); this.far.name = 'far'; scene.add(this.far); }
   key(i, j) { return i + ',' + j; }
-  update(px, pz, force = false, budget = 1) {
-    const [ci, cj] = chunkOf(px, pz);
+  off(w) { const c = this.chunks.get(this.key(w.i, w.j)); return !c || c.lod !== w.lod || !!c.props !== w.props || !!c.col !== w.col; }
+  update(px, pz, force = false) {
+    const [ci, cj] = chunkOf(px, pz); if (this.px !== undefined) { this.vx = this.vx * 0.9 + (px - this.px) * 0.1; this.vz = this.vz * 0.9 + (pz - this.pz) * 0.1; } else this.vx = this.vz = 0; this.px = px; this.pz = pz;
     if (ci !== this.center[0] || cj !== this.center[1] || force) {
-      this.center = [ci, cj]; const want = new Map();
-      for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) { if (i < -1 || j < -1 || i > SEOUL.ncx || j > SEOUL.ncz) continue; const d = Math.max(Math.abs(i - ci), Math.abs(j - cj)); want.set(this.key(i, j), { i, j, lod: d <= 1 ? 0 : d === 2 ? 1 : 2, props: d <= 2, col: d <= 1 }); }
-      for (const [k] of this.chunks) if (!want.has(k)) this.unload(k);
-      this.queue = [...want.values()].filter(w => { const c = this.chunks.get(this.key(w.i, w.j)); return !c || c.lod !== w.lod || !!c.props !== w.props || !!c.col !== w.col; })
-        .sort((a, b) => Math.max(Math.abs(a.i - ci), Math.abs(a.j - cj)) - Math.max(Math.abs(b.i - ci), Math.abs(b.j - cj)));
+      this.center = [ci, cj]; const want = this.want = new Map(), v = Math.hypot(this.vx, this.vz), ux = v > 0.08 ? this.vx / v : 0, uz = v > 0.08 ? this.vz / v : 0;
+      for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) { if (i < -1 || j < -1 || i > SEOUL.ncx || j > SEOUL.ncz) continue; const d = Math.max(Math.abs(i - ci), Math.abs(j - cj)), c = this.chunks.get(this.key(i, j));
+        /* first what somebody can bump into, then the bare ground (quick), then the houses: the ones ahead of a fast ride before the ones behind */
+        want.set(this.key(i, j), { i, j, d, lod: d <= 1 ? 0 : d === 2 ? 1 : 2, props: d <= 2, col: d <= 1, o: d <= 1 ? d - 20 : d > 2 || c && c.props ? d - 10 : d - ((i - ci) * ux + (j - cj) * uz) * 0.6 }); }
+      for (const [k] of this.chunks) if (!want.has(k)) this.unload(k); if (this.job && !(want.get(this.job.k) || {}).props) this.job = null;
+      this.queue = [...want.values()].filter(w => this.off(w)).sort((a, b) => a.o - b.o);
+      if (this.job) { const n = this.queue.findIndex(w => this.key(w.i, w.j) === this.job.k); if (n < 0) this.job = null; else if (this.queue[0].o > -11) this.queue.unshift(this.queue.splice(n, 1)[0]); }   // go on with the half-finished one
     }
-    let n = 0; while (this.queue.length && n < (force ? 999 : budget)) { this.build(this.queue.shift()); n++; }
-    return n;
+    /* a block of houses is a lot of work (it used to stop the picture for up to 0.15 s): now a few thousandths of a second per picture */
+    const t0 = performance.now(), q0 = this.queue[0]; if (!q0) return; const ms = force ? 1e9 : q0.d <= 1 && !(this.chunks.get(this.key(q0.i, q0.j)) || {}).props ? 7 : 2.2 + Math.min(2, this.queue.length * 0.1);
+    while (this.queue.length) { const w = this.queue[0], k = this.key(w.i, w.j); if (!this.job || this.job.k !== k) this.job = { k, it: this.steps(k) };
+      let r; do r = this.job.it.next(); while (!r.done && (force || performance.now() - t0 < ms)); if (!r.done) return; this.job = null; if (!this.off(w)) this.queue.shift(); if (!force && performance.now() - t0 > ms) return; }
   }
-  build(w) {
-    const k = this.key(w.i, w.j); let c = this.chunks.get(k); if (!c) { c = { i: w.i, j: w.j }; this.chunks.set(k, c); }
-    if (c.lod !== w.lod) { if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); } c.mesh = new THREE.Mesh(grid(SEOUL.cx0 + w.i * CH4, SEOUL.cz0 + w.j * CH4, CH4, CH4, [4, 10, 20][w.lod], false), groundMat); this.scene.add(c.mesh); c.lod = w.lod; }
-    if (w.props && !c.props) { c.props = buildChunk4(w.i, w.j, this.skip); this.scene.add(c.props.group); }
+  *steps(k) {
+    let w = this.want.get(k), c = this.chunks.get(k); if (!c) { c = { i: w.i, j: w.j }; this.chunks.set(k, c); }
+    if (c.lod !== w.lod) { const x0 = SEOUL.cx0 + w.i * CH4, z0 = SEOUL.cz0 + w.j * CH4, res = [4, 10, 20][w.lod]; for (let z = 0; z <= CH4; z += res) { for (let x = 0; x <= CH4; x += res) height4(x0 + x, z0 + z); yield; }
+      const m = new THREE.Mesh(grid(x0, z0, CH4, CH4, res, false), groundMat); if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); } c.mesh = m; this.scene.add(m); c.lod = w.lod; yield; }
+    if (w.props && !c.props) { const pr = yield* chunkSteps(w.i, w.j, this.skip); c.props = pr; this.scene.add(pr.group); w = this.want.get(k) || w; }
     else if (!w.props && c.props) { this.dropCol(c); this.scene.remove(c.props.group); c.props.group.traverse(o => o.geometry && o.geometry.dispose()); c.props = null; }
-    if (c.props) { if (w.col && !c.col) { this.colliders.push(...c.props.boxes); c.col = true; this.dirty = true; } else if (!w.col && c.col) this.dropCol(c); }
+    if (c.props) { if (w.col && !c.col) { for (const b of c.props.boxes) this.colliders.push(b); c.col = true; this.dirty = true; } else if (!w.col && c.col) this.dropCol(c); }
   }
   // multiplayer host: building colliders around every player too (AI there needs walls for cover and line of sight)
   extraCenters(pts) {
     this.extra = this.extra || new Map(); const want = new Set();
     for (const p of pts) { const [ci, cj] = chunkOf(p.x, p.z); for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) { const k = this.key(i, j); const c = this.chunks.get(k); if (!(c && c.col)) want.add(k); } }
-    for (const [k, boxes] of this.extra) if (!want.has(k)) { const s = new Set(boxes); for (let i = this.colliders.length - 1; i >= 0; i--) if (s.has(this.colliders[i])) this.colliders.splice(i, 1); this.extra.delete(k); this.dirty = true; }
+    for (const [k, boxes] of this.extra) if (!want.has(k)) { without(this.colliders, boxes); this.extra.delete(k); this.dirty = true; }
     for (const k of want) if (!this.extra.has(k)) { const [i, j] = k.split(',').map(Number); const boxes = chunkBoxes(i, j, this.skip); this.extra.set(k, boxes); this.colliders.push(...boxes); this.dirty = true; }
   }
-  dropCol(c) { if (!c.col || !c.props) { c.col = false; return; } const s = new Set(c.props.boxes); for (let i = this.colliders.length - 1; i >= 0; i--) if (s.has(this.colliders[i])) this.colliders.splice(i, 1); c.col = false; this.dirty = true; }
-  unload(k) { const c = this.chunks.get(k); if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); } if (c.props) { this.dropCol(c); this.scene.remove(c.props.group); c.props.group.traverse(o => o.geometry && o.geometry.dispose()); } this.chunks.delete(k); }
+  dropCol(c) { if (!c.col || !c.props) { c.col = false; return; } without(this.colliders, c.props.boxes); c.col = false; this.dirty = true; }
+  unload(k) { const c = this.chunks.get(k); if (this.job && this.job.k === k) this.job = null; if (c.mesh) { this.scene.remove(c.mesh); c.mesh.geometry.dispose(); } if (c.props) { this.dropCol(c); this.scene.remove(c.props.group); c.props.group.traverse(o => o.geometry && o.geometry.dispose()); } this.chunks.delete(k); }
 }
 
 // ---------- far city: every building as a plain block, slightly inset so the detailed chunk version always covers it ----------
@@ -478,9 +491,9 @@ export function landmarkSkip() {
 }
 export function duskSky(scene) {
   const g = new THREE.SphereGeometry(900, 24, 12); const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x1b2536) }, mid: { value: new THREE.Color(0x4b566b) }, hor: { value: new THREE.Color(0x8d93a3) }, dim: { value: 1 } },
+    uniforms: { top: { value: new THREE.Color(0x1b2536) }, mid: { value: new THREE.Color(0x4b566b) }, hor: { value: new THREE.Color(0x8d93a3) }, dim: { value: 1 }, flash: { value: 0 }, fdir: { value: new THREE.Vector3(0, 0, -1) } },
     vertexShader: 'varying vec3 vp; void main(){ vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform float dim; varying vec3 vp; void main(){ vec3 d = normalize(vp); float y = d.y; vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, y)); c = mix(c, top, smoothstep(0.18, 0.7, y)); float glow = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.05, 0.8)))), 6.0); c += vec3(0.30, 0.20, 0.14) * glow; gl_FragColor = vec4(c * dim, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 fdir; uniform float dim; uniform float flash; varying vec3 vp; void main(){ vec3 d = normalize(vp); float y = d.y; vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, y)); c = mix(c, top, smoothstep(0.18, 0.7, y)); float glow = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.05, 0.8)))), 6.0); c += vec3(0.30, 0.20, 0.14) * glow; /* guns behind the horizon (juice.js) */ if (flash > 0.0) c += vec3(0.75, 0.45, 0.22) * flash * pow(max(0.0, dot(d, fdir)), 26.0) * smoothstep(0.34, 0.0, abs(y)); gl_FragColor = vec4(c * dim, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
   m.userData.outlineParameters = { visible: false }; const s = new THREE.Mesh(g, m); s.renderOrder = -1; s.frustumCulled = false; scene.add(s); return s;
 }
 // debug: kit-built buildings with a collapsed middle (used by the test harness)

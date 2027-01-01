@@ -38,12 +38,12 @@ function hills() {
 export const onHill = (x, z, m = 0) => { if (!HT) hills(); return HILLS7.some(h => Math.hypot(h[0] - x, h[1] - z) < h[2] + m); };
 
 // ---------- the raised ground of the apartments: squares of 2.5 m ----------
-export const PX = -182.5, PZ = -190, PS = 2.5, PI7 = 150, PJ7 = 152; const PEAKS = [[-2, -20, 78, 10.5], [74, -60, 58, 7.5], [-62, 18, 40, 4]];   // two long backs with a dip between them, and a small one in the west
-export const KNOLL = [[-2, -19, 24, 5], [-65, 45, 16, 3.6], [80, 25, 21, 5.5], [74, -56, 13, 3]];   // little lookout hills in the gardens: x, z, radius, height
+export const PX = -182.5, PZ = -190, PS = 2.5, PI7 = 150, PJ7 = 152;   // the ground of the complex is flat; only the gardens have hills
+export const TOWER7 = [[-2, -15], [64, 15]], KNOLL = [[-2, -15, 28, 9], [64, 15, 19.5, 6.2], [84, -41, 21, 6.8], [52, -95, 23, 7], [-48, 59, 23, 7], [-88, 21, 21, 6.2]];   // hills in the gardens between the houses: x, z, radius, height. The first two carry a watchtower
 let PT = null; export const PADS = [];
 function steps() {
   const F = []; for (const [n, , k, q] of OSM_B) { const P = pairs(q), c = mid(P); if (k === 'H' && pip(CP7, c[0], c[1])) F.push([n, P]); } for (const h of H7) { const w = wings(h); F.push([h[0], w.A], [h[0], w.B]); } F.push(['806', T806]); LOW7.forEach((l, i) => F.push(['L' + i, l.P]));
-  const S = (x, z) => pip(CP7, x, z) ? smooth((edgeD(CP7, x, z) - 7) / 34) * (3.5 + PEAKS.reduce((a, [px, pz, r, h]) => a + h * smooth(1 - Math.hypot(x - px, z - pz) / r), 0)) : 0;
+  const S = () => 0;
   // houses whose steps would touch stand on the same step
   const g = F.map((_, i) => i), top = i => g[i] === i ? i : top(g[i]), gap = (A, B) => { let d = 1e9; for (const [P, Q] of [[A, B], [B, A]]) for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2) || 1; for (let k = 0; k < n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, z = a[1] + (b[1] - a[1]) * k / n; d = Math.min(d, pip(Q, x, z) ? 0 : edgeD(Q, x, z)); } } return d; };
   for (let i = 0; i < F.length; i++) for (let j = 0; j < i; j++) if (gap(F[i][1], F[j][1]) < 7.4) g[top(i)] = top(j);

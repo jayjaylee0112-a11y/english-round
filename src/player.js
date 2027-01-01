@@ -178,7 +178,7 @@ export class Player {
     if (this.aboard && this.aboard.kind === 'heli') return;
     if (this.inVehicle) { this.inVehicle.damage(n * 0.2, game); return; }
     if (this.inJet && this.inJet.isHeli && !this.inJet.dead) { this.inJet.hit(n * 0.35, fromPos); return; }
-    if (game.map >= 3) { if (this.protectT > 0) return; n *= game.intro && game.intro.active && !game.intro.base ? 0.12 : (game.mission.playerDmg ?? 0.45) * (this.zip || this.aboard ? 0.4 : 1); } // easier on the long map; spawn protection after respawn
+    if (game.map >= 3) { if (this.protectT > 0) return; n *= game.intro && game.intro.active && !game.intro.base ? 0.12 : (game.mission.playerDmg ?? 0.45) * (game.lvDmg || 1) * (this.zip || this.aboard ? 0.4 : 1); } // easier on the long map; spawn protection after respawn
     this.hp -= n; this.regenT = 4; sfx.hurt(); game.hud.damageFrom(fromPos);
     if (this.hp <= 0) { this.hp = 0; this.alive = false; this.climb = null; if (this.zip) { this.zip = null; setWind(0); } this.aboard = null; game.onPlayerDeath(); }
   }
@@ -346,7 +346,7 @@ export class Player {
       const th = raySphere(e, dir, hv.head, hv.headR); if (th > 0 && th < bestT) { bestT = th; best = { en, head: true }; }
       const tb = rayCapsule(e, dir, hv.body[0], hv.body[1], hv.bodyR); if (tb > 0 && tb < bestT - 0.05) { bestT = tb; best = { en, head: false }; }
     }
-    const hitPos = e.clone().addScaledVector(dir, bestT);
+    const hitPos = e.clone().addScaledVector(dir, bestT); let soft = true;
     if (game.mission.fun && game.mission.fun.shot(e, dir, bestT)) { this.hits++; game.hud.hitmarker(false, false); } else if (best) {
       this.hits++; if (best.head) this.heads++;
       const killed = best.en.damage((best.head ? (W.head || 100) : W.dmg) * (game.mission.power || 1), this.pos, game);
@@ -354,10 +354,11 @@ export class Player {
       game.fx.impact(hitPos, dir.clone().negate());
       if (killed) { this.kills++; game.onKill(best.en, best.head); }
     } else if (bestT < 200) {
-      game.fx.impact(hitPos, dir.clone().negate());
+      game.fx.impact(hitPos, dir.clone().negate()); soft = false; for (const v of game.vehicles || []) if (v.box && v.box.distanceToPoint(hitPos) < 0.3) { soft = true; break; }
       for (const v of game.vehicles || []) if (foeCar(game, v) && v.active && !v.dead && v.box.distanceToPoint(hitPos) < 0.2) { const vd = W.veh || (v.kind === 'emplacement' ? 2 : v.kind === 'core' ? 5 : 1.5); if (vd) { v.damage(vd, game, true); game.hud.hitmarker(v.dead, false); } break; }
     }
     // effects
+    if (game.juice) game.juice.shot(this, e, dir, bestT, soft);
     const mw = this.vmMuzzleWorld(); game.fx.tracer(mw, hitPos); game.fx.light.position.copy(e); game.fx.light.intensity = 3; game.fx.lightT = 0.04;
     this.flashT = 0.045; this.flash.material.rotation = Math.random() * 6.28;
     if (this.weapon === 'ak') sfx.ak(4, 0); else if (this.weapon === 'arinf') sfx.arinf(); else if (this.weapon === 'amr') sfx.sniper(); else if (this.weapon === 'magnum') sfx.pistol(); else sfx.m4();

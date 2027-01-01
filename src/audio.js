@@ -10,23 +10,41 @@ export function initAudio() {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate);
     loadSamples();
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    prepareShots();
   } catch (e) { ctx = null; }
 }
 export function setVolume(v) { audio.volume = v; if (master) master.gain.value = v; }
 
-function noise(t0, dur, freq, q, gain, type = 'lowpass', pan = 0) {
-  const src = ctx.createBufferSource(); src.buffer = noiseBuf;
-  const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-  const g = ctx.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
-  const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+function noise(t0, dur, freq, q, gain, type = 'lowpass', pan = 0, c = ctx, out = master) {
+  const src = c.createBufferSource(); src.buffer = noiseBuf;
+  const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = c.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+  const p = c === ctx && c.createStereoPanner ? c.createStereoPanner() : null;
   src.connect(f); f.connect(g);
-  if (p) { p.pan.value = pan || 0; g.connect(p); p.connect(master); } else g.connect(master);
+  if (p) { p.pan.value = pan || 0; g.connect(p); p.connect(out); } else g.connect(out);
   src.start(t0, Math.random() * 0.5, dur + 0.05);
 }
-function thump(t0, f0, f1, dur, gain) {
-  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
-  const g = ctx.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
-  o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.02);
+function thump(t0, f0, f1, dur, gain, c = ctx, out = master) {
+  const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  const g = c.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
+  o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.02);
+}
+// The shots of other soldiers: up to forty a second, and each one was built from six parts. Now they are worked out once, on short tapes
+// (3 guns, 8 distances, 2 takes on each tape), and a shot only plays its piece. The low thud is baked in a little louder because the panner takes 3 dB from the middle.
+const GUNS = {
+  ak: (t, k, c, o) => { noise(t, 0.22, 1800 * k + 400, 0.6, 0.5 * k, 'lowpass', 0, c, o); thump(t, 110, 40, 0.2, 0.42 * k, c, o); },
+  m4: (t, k, c, o) => { noise(t, 0.14, 2900, 0.7, 0.42 * k, 'lowpass', 0, c, o); thump(t, 130, 45, 0.14, 0.42 * k, c, o); },
+  mg: (t, k, c, o) => { noise(t, 0.12, 2300, 0.7, 0.5 * k, 'lowpass', 0, c, o); noise(t, 0.24, 650, 0.5, 0.3 * k, 'lowpass', 0, c, o); thump(t, 120, 42, 0.13, 0.59 * k, c, o); },
+};
+const NEAR = [0.055, 0.11, 0.2, 0.32, 0.46, 0.62, 0.8, 1], PIECE = 0.32, tapes = {};
+async function prepareShots() {   // one after the other: a single long tape took twenty times as long
+  const O = window.OfflineAudioContext, r = ctx.sampleRate; if (!O || !ctx.createStereoPanner) return;
+  try { for (const n of Object.keys(GUNS)) { const L = []; for (const k of NEAR) { const c = new O(1, Math.ceil(r * PIECE * 2), r); GUNS[n](0.002, k, c, c.destination); GUNS[n](PIECE + 0.002, k, c, c.destination); L.push(await c.startRendering()); } tapes[n] = L; } } catch (e) {}
+}
+function gun(name, k, pan) {
+  const T = tapes[name]; if (!T) return GUNS[name](ctx.currentTime, k, ctx, master); let i = 0; while (i < NEAR.length - 1 && k > (NEAR[i] + NEAR[i + 1]) / 2) i++;
+  const s = ctx.createBufferSource(), p = ctx.createStereoPanner(); s.buffer = T[i]; s.playbackRate.value = 0.96 + Math.random() * 0.08; p.pan.value = pan || 0; s.connect(p); p.connect(master);
+  s.start(0, Math.random() < 0.5 ? PIECE : 0, PIECE - 0.01);
 }
 const ok = () => ctx && audio.enabled;
 let bT = 0, bN = 0; const budget = () => { const n = performance.now(); if (n - bT > 70) { bT = n; bN = 0; } return ++bN <= 3; };
@@ -42,8 +60,18 @@ export function track(name, bed = false) {   // bed: music that runs under a voi
   const T = { preload: get, playing: () => !!s && ctx.state === 'running', time: () => ctx.currentTime - t0, stop() { if (s) { const o = s; s = null; o.onended = null; try { o.stop(); } catch (e) {} if (master && !bed) master.gain.setTargetAtTime(audio.volume, ctx.currentTime, 0.3); } },
     level(v) { if (s) g.gain.setTargetAtTime(audio.volume * 1.45 * v, ctx.currentTime, v ? 0.5 : 0.04); }, fade(sec) { if (!s) return; const o = s; s = null; o.onended = null; const t = ctx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, sec / 3); try { o.stop(t + sec * 1.6); } catch (e) {} },
     loading() { if (!ctx || bad || b) return false; if (!dec) { dec = true; get().then(a => a && ctx.decodeAudioData(a)).then(x => { if (x) b = x; else bad = true; }).catch(() => { bad = true; }); } return true; },
-    play(at) { if (!ok() || !b || ctx.state !== 'running' || at >= b.duration) return false; T.stop(); s = ctx.createBufferSource(); s.buffer = b; g = ctx.createGain(); g.gain.value = bed ? 0 : Math.min(1, audio.volume * 1.45); s.connect(g); g.connect(ctx.destination); s.start(0, at); t0 = ctx.currentTime - at; if (!bed) master.gain.setTargetAtTime(audio.volume * 0.5, ctx.currentTime, 0.2); s.onended = () => { s = null; if (!bed) master.gain.setTargetAtTime(audio.volume, ctx.currentTime, 0.4); }; return true; } };
+    play(at) { if (!ok() || !b || ctx.state !== 'running' || at >= b.duration - 0.25) return false;   /* the last crumb of a recording is never started again */ T.stop(); s = ctx.createBufferSource(); s.buffer = b; g = ctx.createGain(); g.gain.value = bed ? 0 : Math.min(1, audio.volume * 1.45); s.connect(g); g.connect(ctx.destination); s.start(0, at); t0 = ctx.currentTime - at; if (!bed) master.gain.setTargetAtTime(audio.volume * 0.5, ctx.currentTime, 0.2); s.onended = () => { s = null; if (!bed) master.gain.setTargetAtTime(audio.volume, ctx.currentTime, 0.4); }; return true; } };
   return T;
+}
+// The song of the menu. It is four minutes long, so it is streamed by the browser instead of being unpacked in memory (that would take 100 MB)
+export function song(name) {
+  const a = new Audio(); a.loop = true; a.preload = 'none'; let on = false, k = 0, id = null, busy = false; const KEY = 'eg_' + name;
+  const tick = () => { k = Math.max(0, Math.min(1, k + (on ? 0.03 : -0.06))); a.volume = Math.min(1, audio.volume * 0.3) * k * k; if (!on && k === 0) { clearInterval(id); id = null; a.pause(); } };
+  addEventListener('pagehide', () => { try { sessionStorage.setItem(KEY, on ? a.currentTime.toFixed(1) : '0'); } catch (e) { /* private mode */ } });   // the next mission page goes on where this one was
+  return { get on() { return on; }, el: a,
+    play() { if (on || busy) return; busy = true; if (!a.src) { a.src = url(name); let t = 0; try { t = +sessionStorage.getItem(KEY) || 0; } catch (e) { /* private mode */ } if (t > 1) a.addEventListener('loadedmetadata', () => { if (t < a.duration - 5) a.currentTime = t; }, { once: true }); } a.volume = 0;
+      a.play().then(() => { busy = false; on = true; if (!id) id = setInterval(tick, 60); }, () => { busy = false; }); },   // refused before the first click: tried again later
+    stop() { on = false; if (!id && !a.paused) id = setInterval(tick, 60); } };
 }
 let voice = null, duck = 0;
 export const voiceBusy = () => !!voice;
@@ -68,9 +96,8 @@ export function setEngine(level, rate = 1, pan = 0) {
 export const sfx = {
   m4() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.16, 3200, 0.7, 0.55); noise(t, 0.35, 700, 0.5, 0.35); thump(t, 140, 45, 0.18, 0.5); },
   arinf() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.09, 4600, 0.8, 0.5); noise(t, 0.3, 1000, 0.5, 0.34); thump(t, 175, 52, 0.15, 0.52); noise(t + 0.045, 0.03, 5200, 5, 0.1, 'bandpass'); },   // sharper and shorter than the M4, and as loud
-  ak(dist = 20, pan = 0) { if (!ok() || (dist > 6 && !budget())) return; const t = ctx.currentTime; const k = Math.max(0.06, 1 - dist / 90);
-    noise(t, 0.22, 1800 * k + 400, 0.6, 0.5 * k, 'lowpass', pan); thump(t, 110, 40, 0.2, 0.3 * k); },
-  m4far(dist = 20, pan = 0) { if (!ok() || !budget()) return; const t = ctx.currentTime; const k = Math.max(0.05, 1 - dist / 90); noise(t, 0.14, 2900, 0.7, 0.42 * k, 'lowpass', pan); thump(t, 130, 45, 0.14, 0.3 * k); },
+  ak(dist = 20, pan = 0) { if (ok() && (dist <= 6 || budget())) gun('ak', Math.max(0.06, 1 - dist / 90), pan); },
+  m4far(dist = 20, pan = 0) { if (ok() && budget()) gun('m4', Math.max(0.05, 1 - dist / 90), pan); },
   hit() { if (!ok()) return; const t = ctx.currentTime; const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 1800;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.06); },
   kill() { if (!ok()) return; const t = ctx.currentTime; for (const [d, f] of [[0, 1400], [0.07, 2100]]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
@@ -80,7 +107,7 @@ export const sfx = {
   hurt() { if (!ok()) return; const t = ctx.currentTime; thump(t, 90, 50, 0.25, 0.5); noise(t, 0.1, 600, 1, 0.2); },
   heart() { playSample('heart', { gain: 1.1 }); },
   tankStart() { playSample('tank_start', { gain: 0.75 }); },
-  mg(dist = 5, pan = 0) { if (!ok() || (dist > 6 && !budget())) return; const t = ctx.currentTime, k = Math.max(0.06, 1 - dist / 100); noise(t, 0.12, 2300, 0.7, 0.5 * k, 'lowpass', pan); noise(t, 0.24, 650, 0.5, 0.3 * k, 'lowpass', pan); thump(t, 120, 42, 0.13, 0.42 * k); },
+  mg(dist = 5, pan = 0) { if (ok() && (dist <= 6 || budget())) gun('mg', Math.max(0.06, 1 - dist / 100), pan); },
   sniper() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.6, 2200, 0.6, 0.8); noise(t, 1.2, 500, 0.5, 0.5); thump(t, 120, 35, 0.4, 0.8); },
   pistol() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.25, 2600, 0.8, 0.6); thump(t, 160, 50, 0.2, 0.55); },
   cannon(dist = 20) { if (!ok()) return; const t = ctx.currentTime; const k = Math.max(0.15, 1 - dist / 120); noise(t, 0.9, 900, 0.5, 0.9 * k); thump(t, 90, 28, 0.7, 1.0 * k); },

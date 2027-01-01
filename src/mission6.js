@@ -5,7 +5,7 @@ import { Mortars } from './mortar.js';
 import { Mission3, Core, nap } from './mission3.js';
 import { Mission4 } from './mission4.js';
 import { makeHeli, spinHeli } from './heli.js';
-import { heightAt } from './world.js';
+import { heightAt, ro } from './world.js';
 import { WEAPONS } from './player.js';
 import { toonRamp } from './assets.js';
 import { makeBattleT90 } from './vehicles.js';
@@ -33,7 +33,7 @@ const XZ = [0, 0]; function track(t, off, stop, back) { // the plain path over t
 }
 // the bow always points where the boat is really going (never sideways)
 export function craftPose(t, off = 0, stop = 0, back = 0) {
-  const D = 5, [x, z] = track(t, off, stop, back), a = [...track(t - 1.1, off, stop, back)], b = [...track(t + 1.1, off, stop, back)], vx = Math.max(1.5, b[0] - a[0]), vz = b[1] - a[1], low = sm(t / D), gx = Math.max(0, heightAt(x, z)), gf = Math.max(0, heightAt(x + 14, z)), gb = Math.max(0, heightAt(x - 14, z));
+  const D = 5, [x, z] = track(t, off, stop, back), a = [...track(t - 1.1, off, stop, back)], b = [...track(t + 1.1, off, stop, back)], vx = Math.max(1.5, b[0] - a[0]), vz = b[1] - a[1], low = sm(t / D), G = x => x < -1200 ? 0 : Math.max(0, heightAt(x, z)), gx = G(x), gf = G(x + 14), gb = G(x - 14);   /* beside the carrier the deck is not the ground: the boat used to jump back up onto it */
   const y = t < D ? CV.y + 0.05 + (0.1 - CV.y) * low : Math.max(0.12, (gx * 2 + gf + gb) / 4) + 0.12 * Math.sin(t * 2.1) * (gx > 0 ? 0 : 1);
   return { x, y, z, yaw: Math.atan2(-vx, -vz), pitch: t < D ? 0 : Math.atan2(gf - gb, 28) + (gx > 0 ? 0 : 0.012 * Math.sin(t * 1.7)), roll: gx > 0 || t < D ? 0 : 0.015 * Math.sin(t * 1.3 + off) };
 }
@@ -86,7 +86,7 @@ export class Mission6 extends Mission4 {
     const R = (() => { let s = 61; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })(), table = [['m4', 24], ['ak', 12], ['ar15', 5], ['k13', 8], ['ci789', 4], ['amr', 7], ['rpg', 13], ['magnum', 2], ['ammo', 20]], tot = table.reduce((a, b) => a + b[1], 0); this.pickups = [];
     const item = (type, x, z) => this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: type === 'rpg' ? 4 : WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z));
     for (const [x, z] of this.loot) { let r = R() * tot, type = 'm4'; for (const [k, w] of table) { if ((r -= w) < 0) { type = k; break; } } if (type === 'ammo') this.pickups.push(this.makePickup({ kind: 'ammo', x, z })); else item(type, x, z); }
-    this.hideInf(); ['k13', 'amr', 'rpg', 'ar15'].forEach((t, i) => item(t, START.x - 8, START.z - 8 + i * 3)); this.pickups.push(this.makePickup({ kind: 'ammo', x: START.x - 8, z: START.z + 6 })); for (const [x, z] of [[-736, -70], [742, 62], [-40, -40], [30, 36], [-20, 0]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
+    this.makeDrums([ROUTE6, ROUTE6B]); this.hideInf(); ['k13', 'amr', 'rpg', 'ar15'].forEach((t, i) => item(t, START.x - 8, START.z - 8 + i * 3)); this.pickups.push(this.makePickup({ kind: 'ammo', x: START.x - 8, z: START.z + 6 })); for (const [x, z] of [[-736, -70], [742, 62], [-40, -40], [30, 36], [-20, 0]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
     this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.sailT = 40; this.done = false; this.won = false; this.lastTxt = ''; this.waveGo = false; this.raid = null; this.raidT = rnd(25, 50); this.sayT = 0;
     if (!this.mortars) this.mortars = new Mortars(g); this.mortars.clear(); this.mortars.place('rok', [[LZ.x + 24, LZ.z + 7, W], [-300, -78, W], [742, 58, -W]]); this.mortars.place('nk', [[-694, -100, -W], [-690, -26, -W], [-560, -100, -W], [-330, -84, -W], [470, 60, W]]);
     this.makeCheckpoints(); this.bObjs = CPS6B.map(([x, z, name]) => ({ x, z, name }));
@@ -208,10 +208,10 @@ export class Mission6 extends Mission4 {
     if (this.lane === 'B' && !this.toll && !this.radar && p.pos.x < 500 && p.pos.x > 60) return { text: this.tollNear ? `톨게이트를 지켜라 — ${Math.ceil(this.tollT)}초` : '신공항 톨게이트를 점령하라', at: up(V3(TOLL.x, TOLL.z)) };
     const due = this.dueCore(); if (due && due.main && !this.mainOpen()) return { text: this.lane === 'B' ? '톨게이트를 먼저 점령하라' : '해안 레이더 기지를 먼저 파괴하라', at: this.lane === 'B' ? up(V3(TOLL.x, TOLL.z)) : V3(-560, -178, 18) };
     if (due) return { text: `${due.name} 코어를 파괴하라`, at: due.core.center().add(new THREE.Vector3(0, 4, 0)) };
-    if (this.laneB()) { const c = this.bObjs[this.bIndex + 1]; return c ? { text: `${c.name.replace(/ *\(.*\)/, '')}(으)로 진격하라`, at: up(V3(c.x, c.z)) } : { text: 'Main Base로 들어가라', at: core.center() }; }
-    const c = this.cpObjs && this.cpObjs[this.cpIndex + 1]; return c ? { text: `${c.name.replace(/ *\(.*\)/, '')}(으)로 진격하라`, at: up(V3(c.x, c.z)) } : { text: 'Main Base의 코어를 파괴하라', at: core.center() };
+    if (this.laneB()) { const c = this.bObjs[this.bIndex + 1]; return c ? { text: `${ro(c.name.replace(/ *\(.*\)/, ''))} 진격하라`, at: up(V3(c.x, c.z)) } : { text: 'Main Base로 들어가라', at: core.center() }; }
+    const c = this.cpObjs && this.cpObjs[this.cpIndex + 1]; return c ? { text: `${ro(c.name.replace(/ *\(.*\)/, ''))} 진격하라`, at: up(V3(c.x, c.z)) } : { text: 'Main Base의 코어를 파괴하라', at: core.center() };
   }
-  status() { const g = this.g, o = this.objective4(), B = this.laneB(), n = B ? this.bObjs.length : this.CPS.length, i = B ? this.bIndex : this.cpIndex; this.objText = o.text; const step = `인천 탈환 ${this.phase >= 2 ? n : Math.min(n, i + 2)}/${n}`, key = step + o.text; if (key === this.lastTxt) return; this.lastTxt = key; g.hud.el.objStep.textContent = step; g.hud.el.objText.textContent = o.text; }
+  status() { const g = this.g, o = this.objective4(), B = this.laneB(), n = B ? this.bObjs.length : this.CPS.length, i = B ? this.bIndex : this.cpIndex; this.objText = o.text; const step = `인천 탈환 ${this.phase >= 2 ? n : Math.min(n, i + 2)}/${n}`, key = step + o.text; if (key === this.lastTxt) return; this.lastTxt = key; g.hud.text(g.hud.el.objStep, step); g.hud.text(g.hud.el.objText, o.text); }
   planGuide(pos) {
     const G = this.guide, p = this.g.player; G.deep = false; if (p.aboard || p.inJet || this.phase >= 2) { G.pts = []; return; } if (pos.x < -1200) { G.pts = [[pos.x, pos.z], [-1244, 43]]; return; }
     if (this.lane === 'B' && !this.toll && !this.radar && pos.x < 500 && pos.x > 60) { G.route = ROUTE6B; G.pts = [[pos.x, pos.z], [TOLL.x, 55.5]]; return; }
@@ -225,11 +225,12 @@ export class Mission6 extends Mission4 {
   respawn() { const g = this.g, p = g.player, c = this.respawnAt(); p.aboard = null; super.respawn(); if (!this.cpObjs) return; p.pos.set(c.x + rnd(-2, 2), 0, c.z + rnd(-2, 2)); p.y = p.pos.y = heightAt(p.pos.x, p.pos.z); p.yaw = c.x > 60 ? Math.PI / 2 : -Math.PI / 2; g.hud.banner(`재투입: ${c.name}`, '무기는 그대로 · 4초간 보호'); for (const e of g.enemies) if (!g.mp && !e.dead && e.pos.distanceTo(p.pos) < 14) e.damage(999, e.pos, g); for (const e of g.enemies) this.updateSleep(e); }
   metaExtra() { return { ...super.metaExtra(), ct: +Math.min(this.craft.t, 125).toFixed(1), sl: Math.max(0, Math.round(this.sailT ?? 0)), rd: this.radar ? 1 : 0, tl: this.toll ? 1 : 0, tt: Math.round(this.tollT), hp: this.phase, ht: Math.round(this.holdT) }; }
   applyExtra(m) { super.applyExtra(m); if (m.rd !== undefined) { this.radar = !!m.rd; if (m.tl && !this.toll) this.g.hud.banner('톨게이트 점령!', '터미널 코어의 보호막이 꺼졌다'); this.toll = !!m.tl; const near = m.tt < this.tollT; if (Math.abs(m.tt - this.tollT) > 0.9) { this.tollT = m.tt; this.tollNear = near && !this.toll; } } if (m.sl !== undefined && Math.abs(m.sl - (this.sailT ?? 40)) > 1.5) this.sailT = m.sl; if (m.ct !== undefined) { if (this.craft.t < 0 && m.ct >= 0) { this.craft.t = m.ct; this.ht = m.ct; } else if (Math.abs(this.craft.t - m.ct) > 1.5 && m.ct < 120) { this.craft.t = m.ct; this.ht = m.ct; } } if (m.hp !== undefined && m.hp !== this.phase) { this.phase = m.hp; if (m.hp === 2) this.g.hud.banner('Main Base 점령!', `${HOLD}초 동안 터미널을 지켜라`); } if (m.ht !== undefined && this.phase === 2) this.holdT = m.ht; }
+  nextStop() { return this.lane === 'B' ? this.bObjs[this.bIndex + 1] : super.nextStop(); }
   clientSetup() { super.clientSetup(); this.pax = []; this.buddies = []; }
   update(dt) {
     const g = this.g, p = g.player; this.rideUpdate(dt); if (g.mp && g.mp.isClient && this.phase === 2) this.holdT -= dt;
     if (this.lane !== 'B' && p.pos.x > 130 && p.pos.z > 40 && !p.inJet && !p.aboard && !(g.intro && g.intro.active)) this.lane = 'B';
-    if (this.lane === 'B' && p.alive && !p.inJet && !p.aboard) for (let i = this.bIndex + 1; i < this.bObjs.length; i++) if (Math.hypot(p.pos.x - this.bObjs[i].x, p.pos.z - this.bObjs[i].z) < 24) { this.bIndex = i; if (i) { g.hud.toast(`체크포인트 확보: ${this.bObjs[i].name}`); sfx.objective(); } break; }
+    if (this.lane === 'B' && p.alive && !p.inJet && !p.aboard) for (let i = this.bIndex + 1; i < this.bObjs.length; i++) if (Math.hypot(p.pos.x - this.bObjs[i].x, p.pos.z - this.bObjs[i].z) < 24) { this.bIndex = i; if (i) { g.hud.toast(`체크포인트 확보: ${this.bObjs[i].name}`); sfx.objective(); if (!g.mp && i < this.bObjs.length - 1) this.supT = 6; } break; }
     if (!g.mp && this.lane !== 'B' && p.alive && !p.inJet && !p.aboard && p.pos.x > -700 && !(g.intro && g.intro.active)) { const ri = this.nearestRi(p.pos); let k = this.cpIndex; while (k + 2 < this.CPS.length && this.cpRi[k + 1] > ri + 1) k++; if (k > this.cpIndex) this.unlockCp(k); }   // came down by parachute behind the beach
     super.update(dt); if (this.war) this.war.update(dt, this); if (this.lane === 'B') for (const o of this.cpObjs) o.grp.visible = o.grp.visible && !this.laneB();
   }

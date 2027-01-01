@@ -24,7 +24,7 @@ with sync_playwright() as p:
     def pic(n):
         try: pg.screenshot(path=f'shots/touch2_{n}.png', timeout=8000)
         except Exception as e: print('  no picture', n)
-    def begin(): pg.locator('#btnStart').tap(); wait(1.2); print('  film', J('(f=>f?[f.on,f.bad,+f.t.toFixed(1),f.v&&f.v.currentTime]:0)(__game.film)')); m = J('(()=>{const r=document.querySelector("#tcSkip").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()'); dn(9, *m); up(9); pg.wait_for_function('document.body.classList.contains("tcPlay")'); wait(1); J('()=>{const g=__game,p=g.player;setInterval(()=>{if(!g.mp){p.hp=100;p.protectT=9;}},100)}')
+    def begin(): pg.locator('#btnStart').tap(); pg.wait_for_function('__game.state==="play"',timeout=8000); wait(1.2); print('  film', J('(f=>f?[f.on,f.bad,+f.t.toFixed(1),f.v&&f.v.currentTime]:0)(__game.film)')); m = J('(()=>{const r=document.querySelector("#tcSkip").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()'); dn(9, *m); up(9); pg.wait_for_function('document.body.classList.contains("tcPlay")'); wait(1); J('()=>{const g=__game,p=g.player;setInterval(()=>{if(!g.mp){p.hp=100;p.protectT=9;}},100)}')
     if what == 'seoul':
         begin(); wait(1); J('()=>{const I=__game.intro; if(I.cine&&I.cine.on) I.cine.stop(); if(I.stage==="plane") I.jump();}'); wait(1); print('  mode', J('__game.intro.stage'), '|', names()); pic('fall')
         m = J('[...document.querySelectorAll("#wpnPick .w")].map(e=>{const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})[1]'); dn(1, *m); up(1); wait(.3); ok('weapon chosen by finger', J('__game.intro.choice') == 'k13'); hold('낙하산', .1); ok('parachute', J('__game.intro.stage') == 'chute' or J('__game.intro.chuteOpen')); wait(.5); pic('chute')

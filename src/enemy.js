@@ -46,7 +46,6 @@ export class Soldier {
     // frustum-cull soldiers again (template turned it off): a generous fixed sphere so animations never pop
     this.model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = true; o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 90, 0), 170); } });
     this.mixer = new THREE.AnimationMixer(this.model); this.actions = {}; this.clips = clips; this.cur = null;
-    for (const [k, c] of Object.entries(clips)) this.actions[k] = this.mixer.clipAction(c);
     const b = n => this.model.getObjectByName('mixamorig' + n);
     this.bones = { hips: b('Hips'), spine: b('Spine'), spine1: b('Spine1'), spine2: b('Spine2'), head: b('Head'), neck: b('Neck') };
     /* three.js works out three angles again whenever a bone turns; only these bones are ever turned by angles, the other 59 per man skip it */
@@ -55,7 +54,7 @@ export class Soldier {
     if (this.rifle) this.rifleHome = { parent: this.rifle.parent, proto: template.getObjectByName('RIFLE'), p: this.rifle.position.clone(), q: this.rifle.quaternion.clone(), s: this.rifle.scale.clone() };
   }
   play(name, { fade = 0.2, once = false, speed = 1, restart = false } = {}) {
-    const a = this.actions[name]; if (!a) return;
+    let a = this.actions[name]; if (!a) { if (!this.clips[name]) return; a = this.actions[name] = this.mixer.clipAction(this.clips[name]); }   // a movement is set up the first time he makes it
     if (this.cur === name && !restart) { a.timeScale = speed; return; }
     a.reset(); a.timeScale = speed; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once;
     a.enabled = true; a.setEffectiveWeight(1);
@@ -100,7 +99,7 @@ export class Enemy extends Soldier {
     this.rifle.visible = true; this.lodParts = null; this.parts = null; this.poseN = 1;
     this.cfg = cfg; this.team = cfg.team || 'enemy'; this.pos.copy(pos); this.yaw = yaw; this.root.position.copy(pos); this.root.rotation.y = yaw; this.root.visible = true;
     Object.assign(this, { hp: 100, dead: false, state: 'idle', alert: false, t: 0, stateT: 0, cover: null, burst: 0, fireCd: 0, lastSeen: null, flinch: 0, pitch: 0, grenadeCd: 6 + Math.random() * 6,
-      dropT: 0, active: true, T: null, retarget: 0, drop: null, deadT: 0, seeT: 0, seeFor: null, seeCache: false, sleep: false, lite: false, lag: false, lagT: 0, held: false, squadMate: false, maxHp: undefined, roofY: undefined, popup: false, aboard: false, ride: null, lastHitT: 0, dashT: 0, sideT: 0, stuckT: 0, followT: 0, thrown: false });
+      dropT: 0, active: true, T: null, retarget: 0, drop: null, deadT: 0, seeT: 0, seeFor: null, seeCache: false, sleep: false, lite: false, lag: false, lagT: 0, held: false, squadMate: false, maxHp: undefined, roofY: undefined, popup: false, aboard: false, ride: null, lastHitT: 0, dashT: 0, sideT: 0, stuckT: 0, followT: 0, thrown: false, wave: false, wvn: undefined, idleT: null });
     this.riseT = 0; this.model.position.y = 0; this.vel.set(0, 0, 0); this.mixer.stopAllAction(); this.cur = null; this.play('Idle', { fade: 0 }); this.mixer.setTime(Math.random() * 3);
     return this;
   }
@@ -326,13 +325,14 @@ export class Enemy extends Soldier {
     this.animAcc = (this.animAcc || 0) + dt; const camD = this.pos.distanceTo(game.player.cam.position);
     if ((this.lodT = (this.lodT || 0) - dt) <= 0) { this.lodT = 0.4 + Math.random() * 0.2; this.applyLod(camD); }
     const onScreen = this.root.visible && game.inView(this.pos); this.offView = !onScreen;
-    this.animN = ((this.animN || 0) + 1) & 3;
-    if (onScreen ? (camD < 40 || (this.poseN < 4 ? this.animN & 1 : this.animN === 0)) : this.animN === 0) {   /* a far man shows a new pose every 4th frame, more is wasted */ this.mixer.update(this.animAcc); if (camD < 14) grip(this); this.animAcc = 0; }
+    const two = dt > 0.055 ? 2 : 1; this.animN = ((this.animN || 0) + two) & 3;   /* he thinks for two pictures at once: the poses still come as often as before */
+    if (onScreen ? (camD < 40 || (this.poseN < 4 ? two > 1 || this.animN & 1 : this.animN < two)) : this.animN < two) {   /* a far man shows a new pose every 4th frame, more is wasted */ this.mixer.update(this.animAcc); if (camD < 14) grip(this); this.animAcc = 0; }
     // procedural aim pitch + hit flinch on top of the animation
     this.root.position.copy(this.pos); this.root.rotation.y = this.yaw;
     if (this.state !== 'idle' && this.state !== 'seekCover' && this.state !== 'advance') {
-      const eye = this.eye(tmpA); const target = player.chest(V());
-      const want = Math.atan2(target.y - eye.y, Math.hypot(target.x - eye.x, target.z - eye.z));
+      /* how far he leans up or down: from the bones when he is close, from the height of the ground when he is far (nobody sees that degree, and it saves two walks along the skeleton per man and picture) */ let want;
+      if (camD > 15) { const T = player.pos, y = player.bones ? T.y + 1.25 : player.chest(tmpA).y; want = Math.atan2(y - this.pos.y - (anim === 'CrouchAim' ? 1.1 : 1.55), Math.hypot(T.x - this.pos.x, T.z - this.pos.z)); }
+      else { const eye = this.eye(tmpA), target = player.chest(V()); want = Math.atan2(target.y - eye.y, Math.hypot(target.x - eye.x, target.z - eye.z)); }
       this.pitch += (want - this.pitch) * Math.min(1, dt * 6);
     } else this.pitch *= 0.9;
     if (this.flinch > 0) this.flinch = Math.max(0, this.flinch - dt * 4);

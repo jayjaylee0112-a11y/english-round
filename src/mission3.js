@@ -149,7 +149,7 @@ export class Mission3 extends Mission2 {
       for (const list of [g.enemies, g.allies]) for (const e of list) if (!e.sleep) e.root.visible = e.pos.distanceTo(p.pos) < seeFar + 12; }
     if ((this.combatT -= dt) <= 0) { this.combatT = 1; this.abstractCombat(); }
     // tidy corpses
-    if ((this.cullT -= dt) <= 0) { this.cullT = 2; for (const list of [g.enemies, g.allies]) for (let i = list.length - 1; i >= 0; i--) { const e = list[i]; if (e.dead && (e.deadT || 0) > 9 || (e.dead && e.sleep)) { g.scene.remove(e.root); list.splice(i, 1); const pl = this.pool[e.side || (e.team === 'enemy' ? 'nk' : 'rok')]; if (pl && pl.length < 30) pl.push(e); } }
+    if ((this.cullT -= dt) <= 0) { this.cullT = 2; for (const list of [g.enemies, g.allies]) for (let i = list.length - 1; i >= 0; i--) { const e = list[i]; if (e.dead && (e.deadT || 0) > 9 || (e.dead && e.sleep)) { g.scene.remove(e.root); list.splice(i, 1); const pl = this.pool[e.side || (e.team === 'enemy' ? 'nk' : 'rok')]; if (pl && pl.length < 90) pl.push(e); } }
       const lootFar = Math.min(95, seeFar + 15);
       for (const d of this.drops) d.obj.visible = d.obj.position.distanceTo(p.pos) < lootFar; for (const k of this.pickups) if (k.group) k.group.visible = k.group.position.distanceTo(p.pos) < lootFar;
       for (const f of this.factories) f.core.root.visible = f.core.pos.distanceTo(p.pos) < 160;
@@ -164,7 +164,7 @@ export class Mission3 extends Mission2 {
     const nkTotal = this.factories.filter(f => f.team === 'enemy').length; const left = this.factories.filter(f => f.team === 'enemy' && !f.core.dead).length;
     this.status(left, nkTotal, nRok, nNk);
   }
-  status(left, total, rok, nk) { const txt = `남은 코어 ${left}/${total} · 아군 ${rok} · 적 ${nk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; this.g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; } }
+  status(left, total, rok, nk) { const txt = `남은 코어 ${left}/${total} · 아군 ${rok} · 적 ${nk}`; if (txt !== this.lastTxt) { this.lastTxt = txt; this.g.hud.text(this.g.hud.el.objText, this.objText + '  (' + txt + ')'); } }
   updateSleep(e, force) {
     const F = this.g.mp && this.g.mp.isHost ? this.g.mp.focusPts() : [this.g.player.pos]; let d = 1e9; for (const p of F) d = Math.min(d, Math.hypot(e.pos.x - p.x, e.pos.z - p.z));
     if (!e.sleep && d > SLEEP_FAR) { nap(e, this.g); }

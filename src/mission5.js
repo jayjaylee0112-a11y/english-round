@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Mission3 } from './mission3.js';
 import { Mission4 } from './mission4.js';
-import { heightAt } from './world.js';
+import { heightAt, ro } from './world.js';
 import { WEAPONS } from './player.js';
 import { sfx } from './audio.js';
 import { Soldier } from './enemy.js';
@@ -82,7 +82,7 @@ export class Mission5 extends Mission4 {
   // a hundred men running down from the hills, over the fence, straight at the firing line
   horde(n, far = 0) {
     const g = this.g, rnd = (a, b) => a + Math.random() * (b - a); for (let i = 0; i < n; i++) { const row = Math.floor(i / 14), x = 22 + rnd(-68, 68), z = -158 - far - row * 20 - rnd(0, 18), k = rnd(-1, 1), r = [V3(22 + (x - 22) * 0.6, -138), V3(22 + k * 30, -rnd(118, 131)), ...(Math.random() < 0.38 ? [V3(22 + k * 15, -107.6)] : [])].filter(q => q.z > z + 4);
-      const e = this.unit('nk', x, z, 0, { name: '북한군 돌격병', route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.32, damage: 6, runSpeed: rnd(4.2, 5.2) }); e.hp = 70; e.wave = true; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true); }
+      const put = () => { const e = this.unit('nk', x, z, 0, { name: '북한군 돌격병', route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.32, damage: 6, runSpeed: rnd(4.2, 5.2) }); e.hp = 70; e.wave = true; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true); }; if (this.t > 0) this.soon(put); else put(); }
   }
   // the horde stays in sight all the way down the hill
   updateSleep(e, force) { if (!e.wave || e.dead) return super.updateSleep(e, force); const F = this.g.mp && this.g.mp.isHost ? this.g.mp.focusPts() : [this.g.player.pos]; let d = F.length ? 1e9 : 60; for (const p of F) d = Math.min(d, Math.hypot(e.pos.x - p.x, e.pos.z - p.z));
@@ -101,12 +101,12 @@ export class Mission5 extends Mission4 {
   // rows of runners from the northern hills; they come up from behind the ground, far away
   flood(F, n, id) { const g = this.g, rnd = (a, b) => a + Math.random() * (b - a), c = F[(Math.random() * F.length) | 0]; let made = 0;
     for (let i = 0; i < n; i++) { const row = (i / 15) | 0, x = Math.max(-318, Math.min(318, c.x + rnd(-62, 62))), z = Math.min(-212, c.z - 98) - row * 13 - rnd(0, 9); if (z < -330) continue; const q = V3(c.x + rnd(-15, 15), c.z + rnd(-15, 9)), r = [V3(c.x + (x - c.x) * 0.7, Math.min(-150, c.z - 34)), q].filter(p => p.z > z + 4);
-      const e = this.unit('nk', x, z, 0, { name: '북한군 돌격병', route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.28, damage: 5, runSpeed: rnd(4.6, 5.7) }); e.hp = 60; e.wave = true; e.wvn = id; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true); if (!e.sleep) e.rise(0.7 + row * 0.5 + Math.random()); made++; }
+      this.soon(() => { const e = this.unit('nk', x, z, 0, { name: '북한군 돌격병', route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.28, damage: 5, runSpeed: rnd(4.6, 5.7) }); e.hp = 60; e.wave = true; e.wvn = id; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true); if (!e.sleep) e.rise(0.7 + row * 0.5 + Math.random()); }); made++; }
     return made; }
   waveStep(dt) {
     const g = this.g, W = this.wv || (this.wv = { n: 0, on: false, t: 8, left: 0 }), F = g.mp ? g.mp.focusPts() : [g.player.pos];
-    if (!W.on) { if ((W.t -= dt) > 0) return; if (!F.length) { W.t = 1; return; } W.n++; W.on = true; W.t = 95; W.goT = 0; W.big = !!W.last || W.n % 2 === 0; W.last = false; let live = 0; for (const e of g.enemies) if (!e.dead) live++; W.left = W.big ? this.flood(F, Math.max(24, Math.min(F.length > 6 ? 80 : FLOOD, 104 - live)), W.n) : this.waveSpawn(F, WAVE, W.n); this.waveCall(W.n, W.big); return; }   /* never more men than in the opening attack: that is what the frame rate is measured with */
-    W.t -= dt; if ((W.goT -= dt) > 0) return; W.goT = 1.5; let left = 0;
+    if (!W.on) { if ((W.t -= dt) > 0) return; if (!F.length) { W.t = 1; return; } W.n++; W.on = true; W.t = 95; W.goT = 1.5; W.big = !!W.last || W.n % 2 === 0; W.last = false; let live = 0; for (const e of g.enemies) if (!e.dead) live++; W.left = W.big ? this.flood(F, Math.max(24, Math.min(F.length > 6 ? 80 : FLOOD, 104 - live)), W.n) : this.waveSpawn(F, WAVE, W.n); this.waveCall(W.n, W.big); return; }   /* never more men than in the opening attack: that is what the frame rate is measured with */
+    W.t -= dt; if ((W.goT -= dt) > 0) return; W.goT = 1.5; let left = this.coming;
     for (const e of g.enemies) if (e.wvn === W.n && !e.dead) { left++; let q = null, d = 1e9; for (const p of F) { const k = Math.hypot(e.pos.x - p.x, e.pos.z - p.z); if (k < d) { d = k; q = p; } } if (q && d > 42 && Math.hypot(e.cfg.goal ? e.cfg.goal.x - q.x : 99, e.cfg.goal ? e.cfg.goal.z - q.z : 99) > 24) { e.cfg.route = null; e.cfg.goal = V3(q.x + (Math.random() - 0.5) * 16, q.z + (Math.random() - 0.5) * 16); if (e.state !== 'advance' && !e.lite) e.setState('advance', g); } }   // they keep after you
     W.left = left; if (left <= (W.big ? 5 : 2) || W.t <= 0) { W.on = false; W.t = GAP; W.left = 0; this.waveOver(W); }
   }
@@ -118,18 +118,17 @@ export class Mission5 extends Mission4 {
     for (const [k, a0] of [[Math.round(n * 0.67), Math.PI], [n - Math.round(n * 0.67), Math.PI - side * 1.35]]) { let best = null;
       for (let t = 0; t < 46; t++) { const a = a0 + (Math.random() - 0.5) * (0.9 + t * 0.05), d = 78 + Math.random() * 45, x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d; if (Math.abs(x) > 325 || z < -300 || z > 85 || this.insideBuilding(x, z)) continue; const hid = !g.los(eye, V3(x, z).setY(heightAt(x, z) + 1.5)); if (!best || (hid && !best.hid) || (!best.hid && d > best.d)) best = { x, z, d, hid }; if (hid) break; }
       if (!best) continue; for (let i = 0, t = 0; i < k && t < k * 5; t++) { const x = best.x + (Math.random() - 0.5) * 34, z = best.z + (Math.random() - 0.5) * 22; if (Math.abs(x) > 338 || z < -325 || z > 92 || this.insideBuilding(x, z)) continue;
-        const goal = V3(c.x + (Math.random() - 0.5) * 18, c.z + (Math.random() - 0.5) * 18), e = this.unit('nk', x, z, Math.atan2(c.x - x, c.z - z), { name: '북한군 돌격병', goal, alertAlways: true, accuracy: 0.42, damage: 6, runSpeed: 4.3 + Math.random() }); e.hp = 75; e.wave = true; e.wvn = id; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true); if (!e.sleep) e.rise(0.8 + Math.random() * 2.4); i++; made++; } }
+        const goal = V3(c.x + (Math.random() - 0.5) * 18, c.z + (Math.random() - 0.5) * 18), yaw = Math.atan2(c.x - x, c.z - z); this.soon(() => { const e = this.unit('nk', x, z, yaw, { name: '북한군 돌격병', goal, alertAlways: true, accuracy: 0.42, damage: 6, runSpeed: 4.3 + Math.random() }); e.hp = 75; e.wave = true; e.wvn = id; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; this.updateSleep(e, true); if (!e.sleep) e.rise(0.8 + Math.random() * 2.4); }); i++; made++; } }
     return made;
   }
   lineStep(dt, host) {
     const g = this.g, Q = this.boomQ; if (Q) for (let i = Q.length - 1; i >= 0; i--) if ((Q[i][0] -= dt) <= 0) { const [, x, z] = Q[i], at = V3(x, z), d = at.distanceTo(g.player.pos); Q.splice(i, 1); g.fx.explosion(at); sfx.boom(Math.max(5, d * 0.7)); g.shake = Math.max(g.shake, Math.max(0, 0.8 - d / 45)); }
     if (this.sayLine > 0 && (this.sayLine -= dt) <= 0) { g.hud.banner('사격선을 사수하라!', '북한군 대군이 밀려온다 — 분대원과 함께 막아라 · V: 방패'); sfx.objective(); }
-    if (!(this.hold > 0)) return; this.hold = Math.max(0.01, this.hold - dt); if (!host) return; this.capAI(dt); let left = 0; for (const e of g.enemies) if (e.wave && !e.dead) left++;
+    if (!(this.hold > 0)) return; this.hold = Math.max(0.01, this.hold - dt); if (!host) return; this.capAI(dt); let left = this.coming; for (const e of g.enemies) if (e.wave && !e.dead) left++;
     if (!this.horde2 && (this.hold < 52 || left < 28)) { this.horde2 = true; this.horde(g.mp && g.mp.focusPts().length > 6 ? 80 : 52, 88); left = 99; g.hud.toast('산 능선에서 2차 돌격대가 내려온다!'); }
     if (this.horde2 && !this.horde3 && left < 24 && this.hold > 16) { this.horde3 = true; this.horde(g.mp && g.mp.focusPts().length > 6 ? 80 : 56, 88); left = 99; g.hud.banner('또 온다 — 3차 쓰나미!', '빨간 드럼통을 쏴라 · 노란 상자에서 Z 크레모아'); sfx.siren(); this.flare(); }
     if (this.hold <= 0.02 || this.cpIndex > 0 || (this.horde2 && left < 8)) this.fallBack();
   }
-  splash(pos, R, dInf, dVeh, src, dv) { super.splash(pos, R, dInf, dVeh, src, dv); if (this.fun && dInf > 90) this.fun.boomAt(pos, Math.min(4.5, R * 0.6), src === 'player' || src === 'playerTank'); }
   makeSquad(dx, dz) { this.buddies = []; for (const [k, x, z] of [['kang', 19.4, -104.9], ['miller', 25.2, -104.9], ['park', 29.4, -104.8], ['lee', 23.4, -102.6], ['choi', 15.8, -104.9]]) { const e = addBuddy(this, k, x + dx, z + dz); if (!dx && !dz) e.cfg.post = [x, z]; } this.squad = this.buddies.slice(); }
   // shot down on the way out: back to the pad, and the helicopter comes in again
   respawn() {
@@ -179,9 +178,9 @@ export class Mission5 extends Mission4 {
         else if (g.player.alive && F[0].distanceTo(hp) < 9 && this.zPressed()) this.extract();
       }
       const sq = (this.squad || []).filter(e => !e.dead).length; const txt0 = this.phase === 1 ? `헬기 도착까지 ${Math.max(0, Math.ceil(this.heliT))}초 — 헬기장을 지켜라!` : this.phase === 2 ? (mp ? `헬기 탑승! 이륙까지 ${Math.max(0, Math.ceil(this.heliT))}초` : '헬기 옆에서 Z — 탑승') : this.fly && !this.done ? `헬기를 조종해 양구를 벗어나라! Space 상승 · W 전진 (${Math.max(0, Math.round(250 - Math.hypot(this.fly.pos.x - HELIPAD.x, this.fly.pos.z - HELIPAD.z)))}m)` : '탈출 성공!'; const txt = (mp && mp.isClient) || this.phase === 3 ? txt0 : `${txt0}  (특전사 ${sq}/5)`;
-      this.waveLine(); if (g.hud.el.objText.textContent !== txt) g.hud.el.objText.textContent = txt;
-    } else if (this.phase === 0) { const c = this.cpObjs[this.cpIndex + 1], t2 = this.hold > 0 ? `사격선을 사수하라 — ${Math.ceil(this.hold)}초` : c ? c.name.replace(/ *\(.*\)/, '') + '(으)로 후퇴하라' : this.objText, _w = this.waveLine(), st = `작전 목표 ${Math.min(this.CPS.length, this.cpIndex + 2)}/${this.CPS.length}`;
-      if (g.hud.el.objText.textContent !== t2) g.hud.el.objText.textContent = t2; if (g.hud.el.objStep.textContent !== st) g.hud.el.objStep.textContent = st; }
+      this.waveLine(); if (g.hud.el.objText.textContent !== txt) g.hud.text(g.hud.el.objText, txt);
+    } else if (this.phase === 0) { const c = this.cpObjs[this.cpIndex + 1], t2 = this.hold > 0 ? `사격선을 사수하라 — ${Math.ceil(this.hold)}초` : c ? ro(c.name.replace(/ *\(.*\)/, '')) + ' 후퇴하라' : this.objText, _w = this.waveLine(), st = `작전 목표 ${Math.min(this.CPS.length, this.cpIndex + 2)}/${this.CPS.length}`;
+      if (g.hud.el.objText.textContent !== t2) g.hud.text(g.hud.el.objText, t2); if (g.hud.el.objStep.textContent !== st) g.hud.text(g.hud.el.objStep, st); }
   }
   // North Korean artillery: salvos, single shells and long pauses. A shell that will land close shows a red ring first
   shellReset() { this.shells = this.shells || []; for (const s of this.shells) if (s.ring) this.g.scene.remove(s.ring); this.shells = []; this.shellT = 5; this.salvo = 0; }

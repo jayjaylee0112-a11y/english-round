@@ -35,14 +35,22 @@ export class Mission {
   clearAll() {
     const g = this.g;
     for (const e of [...(g.enemies || []), ...(this.dormant || []), ...(g.allies || [])]) { g.scene.remove(e.root); if (e.drop) g.scene.remove(e.drop.o); }
-    g.allies = [];
-    for (const e of [...(g.enemies || []), ...(this.dormant || [])]) { g.scene.remove(e.root); if (e.drop) g.scene.remove(e.drop.o); }
     for (const v of g.vehicles || []) { g.scene.remove(v.root); g.scene.remove(v.glint); const i = g.colliders.indexOf(v.box); if (i >= 0) g.colliders.splice(i, 1); }
     for (const p of this.pickups || []) g.scene.remove(p.group);
     for (const r of g.rockets || []) g.scene.remove(r.mesh);
     for (const d of this.drops || []) g.scene.remove(d.obj); this.drops = [];
     if (g.fx.smoke) for (let i = g.fx.dynStart; i < g.fx.smoke.sources.length; i++) g.fx.smoke.sources[i].set(0, -500, 0);
-    g.enemies = []; g.rockets = []; this.dormant = [];
+    this.lineup = []; this.keepMen(); g.enemies = []; g.allies = []; g.rockets = []; this.dormant = [];
+  }
+  // a big attack is planned in one moment, but the men step into the world a few per picture (fifty at once stopped it for 0.2 s)
+  soon(fn) { (this.lineup || (this.lineup = [])).push(fn); }
+  get coming() { return this.lineup ? this.lineup.length : 0; }
+  muster() { const L = this.lineup; if (!L || !L.length) return; const t0 = performance.now(); let n = 0; while (L.length && (n < 2 || performance.now() - t0 < 2.5)) { L.shift()(); n++; } }
+  // the soldiers of the last round are used again: a restart or the start of an online game does not have to make a hundred new ones
+  keepMen() {
+    const g = this.g, R = g.reserve, P = this.pool || {}; if (!R || this.br) return;
+    for (const e of [...(g.enemies || []), ...(g.allies || []), ...(P.nk || []), ...(P.rok || []), ...(P.us || [])]) { const l = R[e.side]; if (l && e.rifleHome && l.length < 170 && !l.includes(e)) l.push(e); }
+    this.pool = { nk: [], rok: [], us: [] };
   }
   setup() {
     const g = this.g; this.clearAll();
@@ -189,11 +197,12 @@ export class Mission {
     return best;
   }
   takeDrop(d) {
-    const g = this.g, p = g.player;
+    const g = this.g, p = g.player, same = p.inv.find(w => w && w.type === d.type);
+    if (same) { const max = WEAPONS[d.type].maxRes; p.saveCur(); if (same.reserve >= max) { g.hud.toast(WEAPONS[d.type].name + ' 탄약이 가득 찼다'); return; } const n = Math.min(max - same.reserve, d.mag + d.reserve); same.reserve += n; p.loadCur(); g.scene.remove(d.obj); this.drops.splice(this.drops.indexOf(d), 1); sfx.pickup(); g.hud.toast(`${WEAPONS[d.type].name} 탄약 +${n}`); return; }
     const slot = p.addItem({ type: d.type, mag: d.mag, reserve: d.reserve });
     if (slot < 0) { g.hud.toast('인벤토리가 가득 찼어요 — X 키로 무기를 버리세요'); return; }
     g.scene.remove(d.obj); this.drops.splice(this.drops.indexOf(d), 1); sfx.pickup();
-    if (d.type === 'arinf' && !d.used) { g.hud.banner('AR-INF 획득!', `가장 희귀하고 강한 소총 · 40발 — ${slot + 1}번 칸`); sfx.objective(); } else g.hud.toast(`${WEAPONS[d.type].name} 획득 → ${slot + 1}번 칸`);
+    if (d.type === 'arinf' && !d.used) { g.hud.banner('AR-INF 획득!', `가장 희귀하고 강한 소총 · 40발 — ${slot + 1}번 칸`); sfx.objective(); g.feats.give('proto'); } else g.hud.toast(`${WEAPONS[d.type].name} 획득 → ${slot + 1}번 칸`);
   }
   // ---------- weapons shared by everyone ----------
   fireRocket(from, dir, owner) {

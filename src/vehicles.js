@@ -121,7 +121,7 @@ export class Vehicle {
     if (this.hp <= 0) this.destroy(game, byPlayer);
   }
   destroy(game, byPlayer) {
-    this.dead = true; this.hp = 0; this.glint.visible = false;
+    this.dead = true; this.hp = 0; this.glint.visible = false; if (byPlayer && this.team === 'enemy' && game.feats) game.feats.tank();
     const c = this.center(); game.fx.explosion(c); game.fx.explosion(c.clone().add(new THREE.Vector3(0.8, 1, 0.3))); sfx.boom(c.distanceTo(game.player.pos));
     game.shake = Math.max(game.shake, 0.8);
     this.root.traverse(o => { if (o.isMesh && !o.material.map) o.material = burntMat; });

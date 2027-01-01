@@ -12,7 +12,11 @@ import { Mission5 } from './mission5.js';
 import { Mission7, soloMode, Drop7 } from './mission7.js';
 import { buildWaste, wasteSky } from './world7.js';
 import { Opening } from './opening.js';
-import { loadHeroes, faceTick, setHands } from './heroes.js';
+import { loadHeroes, faceTick, setHands, headLod } from './heroes.js';
+import { MenuScene, SETS } from './menu3d.js';
+import { setupMenu } from './menu.js';
+import { Feats } from './feats.js';
+import { Juice } from './juice.js';
 import { buildCamp } from './world5.js';
 import { setRuinKit, RUIN } from './ruins.js';
 import { decorate4 } from './deco45.js';
@@ -50,10 +54,10 @@ patchShaders();
 const isChromebook = /CrOS/.test(navigator.userAgent);
 
 // ---------- settings ----------
-const defaults = { map: 1, quality: 'low', aimAssist: true, sens: 1, volume: 0.6, showFps: true, touch: null, touchSens: 1, touchSize: 1 };
+const defaults = { map: 1, quality: 'low', aimAssist: true, sens: 1, volume: 0.6, showFps: true, touch: null, touchSens: 1, touchSize: 1, diff: 'normal' };
 let settings = { ...defaults };
 try { settings = { ...defaults, ...JSON.parse(localStorage.getItem('rokSettings') || '{}') }; } catch (e) {}
-const URL_MAP = (/[?&]map=(\d)/.exec(location.search) || [])[1];
+const URL_MAP = (/[?&]map=(\d)/.exec(location.search) || [])[1] || window.EG_MAP;   /* without a number: the mission of last time, chosen in index.html */
 const saveSettings = () => { try { localStorage.setItem('rokSettings', JSON.stringify(settings)); } catch (e) {} };
 const QUALITY = {
   low: { pixelRatio: 0.75, minRatio: 0.45, shadows: false, outline: false, aa: false, enemyDetail: 'vlo', vmDetail: 'lo', shadowSize: 0 },
@@ -68,10 +72,8 @@ class Game {
   constructor() {
     this.settings = settings; this.q = QUALITY[settings.quality];
     this.map = URL_MAP ? +URL_MAP : 4; setMap(this.map);
-    if (this.map === 7) for (const h of document.querySelectorAll('h1')) if (h.lastChild && /서울 탈환/.test(h.lastChild.textContent)) h.lastChild.textContent = '전갈부대: 훈련'; if (this.map === 7) { const n = document.querySelector('#status .name'); if (n) { n.lastChild.textContent = '전갈부대 훈련병'; const f = n.querySelector('.flag'); if (f) f.style.display = 'none'; } }
-    if (this.map === 6) for (const h of document.querySelectorAll('h1')) if (h.lastChild && /서울 탈환/.test(h.lastChild.textContent)) h.lastChild.textContent = '인천 탈환';
-    if (this.map === 5) for (const h of document.querySelectorAll('h1')) if (h.lastChild && /서울 탈환/.test(h.lastChild.textContent)) h.lastChild.textContent = '캠프 페이지 탈출';
-    for (const a of document.querySelectorAll('#mapPick a')) if (a.getAttribute('href') === '?map=' + this.map) a.style.outline = '2px solid #ffd36a'; this.nvg = false; this.allies = []; this.allUnits = [];
+    if (this.map === 7) { const n = document.querySelector('#status .name'); if (n) { n.lastChild.textContent = '전갈부대 훈련병'; const f = n.querySelector('.flag'); if (f) f.style.display = 'none'; } }
+    this.nvg = false; this.allies = []; this.allUnits = [];
     this.frustum = new THREE.Frustum(); this.frMat = new THREE.Matrix4(); this.frSphere = new THREE.Sphere(new THREE.Vector3(), 1.6); this.frameNo = 0;
     this.state = 'loading'; this.shake = 0; this.noiseAt = null; this.noiseT = 0; this.grenades = []; this.shields = []; this.grenadeDanger = false; this.elapsed = 0;
   }
@@ -153,11 +155,10 @@ class Game {
     if (M5 && (!TEST || location.search.includes('cine'))) { this.film = new Opening(this); this.film.done = () => { this.last5 = 0; const p = this.player; if (this.mp && this.mp.isHost) return; if (this.story) this.story.reset(); void p; this.mission.blast(); }; }
     if (M6) { this.intro = new Intro(this); this.intro.skip(); if (!TEST || location.search.includes('cine')) { this.film = new Cine6(this); this.film.done = () => { if (this.mp && this.mp.isHost) return; if (this.story) this.story.reset(); this.mission.sailT = 40; this.hud.banner('인천 앞바다 · 항공모함', '상륙정을 타고 마시안 해변으로 · Operation Incheon'); sfx.objective(); }; } }   // only for the parachute after an ejection
     if (M3 || M5 || M6) { const seen = new Set(); this.tplNk.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); this.nkMats.push(m); m.defines = { ...(m.defines || {}), NVG_HOT: '' }; m.needsUpdate = true; } }); }
-    if (Soldier.crowd) for (const t of [this.tplNk, this.tplAlly]) if (t) Soldier.crowd.prepare(t, [Soldier.nearGeo, Soldier.farGeo, Soldier.fineGeo]);
+    if (Soldier.crowd) for (const t of [this.tplNk, this.tplAlly, this.map === 7 ? null : this.tplUs]) if (t) Soldier.crowd.prepare(t, [Soldier.nearGeo, Soldier.farGeo, Soldier.fineGeo]);
     this.fogDay = this.scene.fog ? this.scene.fog.color.clone() : null; if (this.map >= 3) this.player.vmScene.fog = new THREE.Fog(0, 900, 1800);
-    this.resetLevel(); await this.prewarm();
-    this.state = 'menu';
-    $('loading').classList.add('hidden'); $('menu').classList.remove('hidden');
+    if (this.map >= 4) this.juice = new Juice(this); this.resetLevel(); await this.prewarm(); if (!TEST) await this.warmHud(); this.menu3 = new MenuScene(this); this.menu3.fade = $('mFade'); if (!TEST || /[?&]menu/.test(location.search)) this.menu3.begin();
+    this.state = 'menu'; ui.show(); if (TEST) $('loading').classList.add('hidden'); else { $('loading').classList.add('gone'); setTimeout(() => $('loading').classList.add('hidden'), 950); }
   }
   // every shader, picture and mesh of the first minutes goes to the graphics card while the loading screen is still up. It used to happen in the middle of the fight (freezes of 0.1 to 0.3 s)
   async prewarm() {
@@ -169,16 +170,33 @@ class Game {
       const p = this.player.pos, at = this.map === 4 ? [[-195, -318]] : this.map === 6 ? [[p.x, p.z], [-776, -62]] : [[p.x, p.z]]; r.setViewport(0, 0, 64, 36);
       for (const [x, z] of at) for (let k = 0; k < 6; k++) { cam.position.set(x, heightAt(x, z) + 1.6, z); cam.rotation.set(0, k * Math.PI / 3, 0, 'YXZ'); cam.updateMatrixWorld(); Soldier.tick++; r.render(scn, cam); await new Promise(ok => setTimeout(ok, 0)); }
       r.render(this.player.vmScene, this.vmCam);
+      /* everything that stands anywhere on this map is drawn once, however far away; the crowd and the heroes' heads in every size. Nothing is left to be sent to the graphics card in the middle of a fight */
+      { const cull = [], hid = [], face = []; scn.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) { if (o.frustumCulled) { o.frustumCulled = false; cull.push(o); } if (!o.visible && (o.name === 'PATCH' || o.name === 'RIFLE' || o.name === 'BLOB')) { o.visible = true; hid.push(o); } if (o.name === 'FACE') face.push([o, o.geometry]); } });
+        if (Soldier.crowd) Soldier.crowd.warm = true; for (const d of [2, 8, 25]) { for (const [f] of face) headLod(f, d, false); Soldier.tick++; r.render(scn, cam); await new Promise(ok => setTimeout(ok, 0)); if (d === 2) for (const o of cull) o.frustumCulled = true; /* the heads are never culled: the other two sizes cost next to nothing */ } if (Soldier.crowd) Soldier.crowd.warm = false; for (const [f, g] of face) f.geometry = g; for (const o of hid) o.visible = false; }
       { const o = this.warmRing = new THREE.Mesh(new THREE.RingGeometry(1, 2, 8), new THREE.MeshBasicMaterial({ color: 0xff3a28, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide })); o.position.copy(cam.position); o.position.z -= 5; o.frustumCulled = false; scn.add(o); this.fx.explosion(o.position.clone()); this.fx.tracer(o.position, cam.position); r.render(scn, cam); scn.remove(o); for (const it of this.fx.items) it.t = 1e9; this.fx.update(0.01); this.fx.light.intensity = 0; this.fx.lightT = 0; this.fx.light.distance = 8; }   /* the red rings of falling shells, sparks and tracers too */
     } catch (e) { console.warn('prewarm', e); }
-    r.setViewport(0, 0, innerWidth, innerHeight);
+    r.setViewport(0, 0, innerWidth, innerHeight); await this.enlist();
+  }
+  // the browser draws every letter and box of the fight once, behind the loading picture: the first banner with a toast and hits used to stop the game for up to 0.1 s
+  async warmHud() {
+    const h = this.hud, H = $('hud'), L = $('loading'), p = this.player.pos, next = () => new Promise(ok => { const t = setTimeout(ok, 150); requestAnimationFrame(() => { clearTimeout(t); ok(); }); }), shown = [];
+    try { H.classList.remove('hidden'); L.style.opacity = 0.99; h.banner('0123456789 연속 처치! 웨이브 성공', '방패 보충 · 체력 회복 · 체크포인트 · Operation Homecoming'); h.toast('공중 지원 준비 완료 — Y 키로 조준한 곳에 폭격! 탄약 수류탄 획득'); for (let i = 0; i < 4; i++) h.kill('북한군 해안 수비대', i % 2 === 0, i === 3 ? 'foe' : 'player'); for (const [x, z] of [[9, 0], [-9, 3], [0, -9]]) h.damageFrom(p.clone().add(new THREE.Vector3(x, 0, z))); h.hitmarker(true, true);
+      for (const [id, txt] of [['pickPrompt', '<kbd>Z</kbd> AK-Ø 탄약 줍기 (30 | 90)'], ['prompt', '<kbd>R</kbd> 재장전'], ['nadeWarn', ''], ['combo', '트리플 킬!'], ['boss', ''], ['capture', '']]) { const e = $(id); if (!e) continue; shown.push([e, e.style.display, e.className, txt ? e.innerHTML : null]); e.style.display = 'block'; e.classList.add('on'); if (txt) e.innerHTML = txt; }
+      h.update(0.016, 0.016); for (let i = 0; i < 4; i++) await next(); } catch (e) { console.warn('hud', e); }
+    for (const [e, d, c, t] of shown) { e.style.display = d; e.className = c; if (t !== null) e.innerHTML = t; } h.fresh(); H.classList.add('hidden'); L.style.opacity = '';
+  }
+  // soldiers for the big attacks are made here, on the loading screen: fifty at once used to stop the picture for 0.2 s
+  async enlist() {
+    const n = { 4: { nk: 16, rok: 4 }, 5: { nk: 40, rok: 6 }, 6: { nk: 64, rok: 14 } }[this.map], R = { nk: [], rok: [], us: [] }; if (!n) return;
+    for (const s of ['nk', 'rok']) for (let i = 0; i < n[s]; i++) { R[s].push(this.mission.unit(s, 0, 0, 0, { y: 0 })); if (i % 8 === 7) await new Promise(ok => setTimeout(ok, 0)); }
+    this.reserve = R;
   }
   resize() { const r = this.renderer; r.setSize(innerWidth, innerHeight); for (const c of [this.camera, this.vmCam]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); } }
   los(a, b) { return hasLOS(this.colliders, a, b); }
 
   // delayed ending that belongs to this round only: restarting (or respawning) in the meantime cancels it
   later(fn, ms) { const n = this.round || 0; setTimeout(() => { if ((this.round || 0) === n) fn(); }, ms); }
-  resetLevel() { this.round = (this.round || 0) + 1; if (this.strike) this.strike.reset();
+  resetLevel() { this.round = (this.round || 0) + 1; this.fellAt = ''; this.fell = 0; if (this.strike) this.strike.reset();
     for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = []; for (const s of [...this.shields]) this.dropShield(s); setJet(0); setWind(0); setEngine(0); this.daze = 0; if (this.whiteEl) this.whiteEl.style.display = 'none'; this.streak = 0; this.slowT = 0; if (this.story) this.story.reset();
     if (this.player.inVehicle) this.player.exitVehicle(false);
     if (this.player.inJet) { this.player.inJet.pilot = null; this.player.inJet = null; }
@@ -187,7 +205,7 @@ class Game {
       rpgReload: 0, switchT: 0 });
     p.resetInventory();
     p.pos.set(0, heightAt(0, 40), 40); p.y = p.pos.y; p.vel.set(0, 0, 0); p.vm.play('Idle', { fade: 0 });
-    this.elapsed = 0; this.shake = 0;
+    this.elapsed = 0; this.shake = 0; if (this.hud) this.hud.fresh(); if (this.feats) this.feats.reset(); if (this.juice) this.juice.reset();
     if (this.chunks) this.chunks.update(this.map === 4 ? -195 : 0, this.map === 4 ? -318 : 540, true);
     this.mission.setup(); weldAll(this.scene); weldAll(this.player.vmScene);
     if (this.intro) { this.setNvg(false); if (this.map === 6) this.intro.skip(); else this.intro.start(); }
@@ -204,10 +222,10 @@ class Game {
   }
   dropShield(o) { this.scene.remove(o.mesh); let i = this.colliders.indexOf(o.box); if (i >= 0) this.colliders.splice(i, 1); i = this.shields.indexOf(o); if (i >= 0) this.shields.splice(i, 1); }
   start() {
-    initAudio(); setVolume(settings.volume);
-    $('menu').classList.add('hidden'); $('pause').classList.add('hidden'); $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
-    this.state = 'play'; input.lock();
-    const I = this.intro; input.edge = {}; if (this.map === 5 && !window.FILM && !(this.film && this.film.start()) && !(this.mp && this.mp.isHost)) this.mission.blast(); if (this.map === 6 && this.film) this.film.start();
+    if (this.menu3) this.menu3.end(); initAudio(); setVolume(settings.volume);
+    ui.hide(); ui.pause(false); $('end').classList.add('hidden'); $('hud').classList.remove('hidden');
+    this.state = 'play'; input.lock(); this.feats.begin();
+    const I = this.intro; input.edge = {}; input.crouchToggle = input.adsToggle = false; if (this.map === 5 && !window.FILM && !(this.film && this.film.start()) && !(this.mp && this.mp.isHost)) this.mission.blast(); if (this.map === 6 && this.film) this.film.start();
     if (I && I.active && I.stage === 'plane') {
       if (this.map !== 4) { if (I.t < 0.5) this.hud.banner('C-17 · 고도 4,200m', '강하 준비 — 야간투시경 지급 (착지 후 / 키)'); }
       else if (this.briefed || (TEST && !location.search.includes('cine'))) I.jump(); else { this.briefed = true; I.narrate(); }
@@ -238,9 +256,9 @@ class Game {
     else { if (this.nvg) { near = 22; far = this.map === 4 ? 210 : this.map === 6 ? 300 : 150; } if (p.ads && p.wdef && p.wdef.scope && !p.inVehicle) { near *= 2.2; far *= 3.2; } if (p.inVehicle && p.tankZoom > 0.5) far *= 1.6; }
     const k = Math.min(1, dt * 4); f.near += (near - f.near) * k; f.far += (far - f.far) * k;
   }
-  pause() { if (this.state !== 'play') return; if (this.mp) { this.menuOpen = true; input.unlock(); $('pause').classList.remove('hidden'); return; }   // the war goes on without you: only the controls stop
-    this.state = 'pause'; input.unlock(); setJet(0); setWind(0); setEngine(0); stopVoice(); setRotor(0); if (this.intro && this.intro.cine) this.intro.cine.pause(); if (this.film) this.film.pause(); $('pause').classList.remove('hidden'); }
-  onKill(en, head, by = 'player') { this.hud.kill(en.name, head, by); if (by === 'player') this.mission.br ? this.mission.fun7.kill() : this.killStreak(en); }
+  pause() { if (this.state !== 'play') return; if (this.mp) { this.menuOpen = true; input.unlock(); ui.pause(true); return; }   // the war goes on without you: only the controls stop
+    this.state = 'pause'; input.unlock(); setJet(0); setWind(0); setEngine(0); stopVoice(); setRotor(0); if (this.intro && this.intro.cine) this.intro.cine.pause(); if (this.film) this.film.pause(); ui.pause(true); }
+  onKill(en, head, by = 'player') { this.hud.kill(en.name, head, by); if (by === 'player') this.mission.br ? this.mission.fun7.kill() : this.killStreak(en); if (by === 'player' || by === 'tank') this.feats.kill(en, by); }
   // quick kills in a row are rewarded: ammo, a grenade, fresh shields
   killStreak(en) {
     const t = this.elapsed; this.streak = t - (this.streakT ?? -99) < 5 ? (this.streak || 0) + 1 : 1; this.streakT = t; const p = this.player, n = this.streak;
@@ -248,8 +266,8 @@ class Game {
   }
   panOf(q) { const p = this.player; const a = Math.atan2(-(q.x - p.pos.x), -(q.z - p.pos.z)) - p.yaw; return -Math.sin(a) * 0.8; }
   ambience(dt) {
-    const p = this.player, out = this.state === 'play' && !(this.intro && this.intro.active && this.intro.stage === 'plane');
-    if (this.snow) this.snow.update(dt, out && !p.underground && !(this.map === 6 && Math.abs(p.pos.x) < 121 && Math.abs(p.pos.z) < 27 && p.pos.y < 16), this.nvg, this.renderer.domElement.height);
+    const p = this.player, quiet = this.state === 'menu' && this.menu3 && this.menu3.on, out = quiet || !(this.intro && this.intro.active && this.intro.stage === 'plane');
+    if (this.snow) this.snow.update(dt, quiet || out && !p.underground && !(this.map === 6 && Math.abs(p.pos.x) < 121 && Math.abs(p.pos.z) < 27 && p.pos.y < 16), this.nvg, this.renderer.domElement.height);
     if ((this.ambT2 = (this.ambT2 || 0) - dt) > 0) return; this.ambT2 = 0.25;
     if (this.civs) { const d = this.civs.update(p.pos, Math.min(110, this.scene.fog.far)); if (this.story) this.story.civNear = this.state === 'play' && p.alive ? d : 1e9; }
     // engines: yours, or the closest tank that is moving
@@ -287,14 +305,16 @@ class Game {
     this.mp.start(); this.start();
     if (this.mp.isHost) { const w = document.getElementById('wpnPick'); if (w) w.style.display = 'none'; hostClock(); }
   }
-  continueFromCheckpoint() { this.mission.respawn(); $('end').classList.add('hidden'); $('hud').classList.remove('hidden'); this.state = 'play'; input.lock(); }
+  continueFromCheckpoint() {
+    document.body.classList.remove('stopped'); this.mission.respawn(); this.feats.on = true; $('end').classList.add('hidden'); $('hud').classList.remove('hidden'); this.state = 'play'; input.lock();
+    /* back with new shields; whoever falls twice at the same place gets two more grenades as well */ const p = this.player, M = this.mission; if (this.mp || this.map < 4 || M.br) return; const k = M.cpIndex + '/' + (M.bIndex ?? ''); this.fell = this.fellAt === k ? this.fell + 1 : 1; this.fellAt = k;
+    if (p.shields < 3) { p.shields = 3; this.hud.toast('방패 3개 충전 (V) — 세우고 C로 앉으면 총알을 막아요'); } if (this.fell > 1) p.grenades = Math.max(p.grenades, 4);
+  }
   end(win) {
     if (this.state === 'end' && win && this.mission.tm) { $('endTitle').textContent = this.mission.endText(true); $('endTitle').className = 'win'; }   // you were out, but your team has won
-    if (this.state !== 'play') return; this.state = 'end'; input.unlock(); setJet(0); setWind(0); this.menuOpen = false; $('pause').classList.add('hidden');
-    const p = this.player, acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
-    $('endTitle').textContent = this.mission.br ? this.mission.endText(win) : win ? (this.map === 6 ? '인천 탈환 성공!' : this.map === 5 ? '캠프 페이지 탈출 성공!' : this.map === 4 ? '서울 탈환 성공!' : this.map === 3 ? '북한군 공장 전부 파괴!' : this.map === 2 ? '351고지 점령!' : '구역 확보!') : (this.map >= 3 && this.mission.done ? '기지 함락' : '전사했습니다'); $('endTitle').className = win ? 'win' : 'lose';
-    $('endStats').innerHTML = `<div><span>처치</span><b>${p.kills}</b></div><div><span>헤드샷</span><b>${p.heads}</b></div><div><span>명중률</span><b>${acc}%</b></div><div><span>시간</span><b>${Math.floor(this.elapsed / 60)}:${String(Math.floor(this.elapsed % 60)).padStart(2, '0')}</b></div>` + (this.strike ? this.strike.result(win) : '');
-    $('btnCheckpoint').classList.toggle('hidden', win || !!this.mp || !!this.mission.br); if (this.mp) $('btnAgain').textContent = '메뉴로 (방 나가기)'; $('end').classList.remove('hidden');
+    if (this.state !== 'play') return; this.state = 'end'; input.unlock(); setJet(0); setWind(0); this.menuOpen = false; ui.pause(false);
+    const title = this.mission.br ? this.mission.endText(win) : win ? (this.map === 6 ? '인천 탈환 성공!' : this.map === 5 ? '캠프 페이지 탈출 성공!' : this.map === 4 ? '서울 탈환 성공!' : this.map === 3 ? '북한군 공장 전부 파괴!' : this.map === 2 ? '351고지 점령!' : '구역 확보!') : (this.map >= 3 && this.mission.done ? '기지 함락' : '전사했습니다');
+    $('btnCheckpoint').classList.toggle('hidden', win || !!this.mp || !!this.mission.br || !!this.mission.done); if (this.mp) $('btnAgain').textContent = '메뉴로 (방 나가기)'; ui.result(win, title, this.feats.finish(win));
   }
 
   throwGrenade(from, target, byPlayer, vel, team = 'enemy') {
@@ -309,9 +329,9 @@ class Game {
     this.grenades.push({ mesh, v: v.clone(), fuse: byPlayer ? 2.0 : 2.4, byPlayer, team });
   }
   explode(g) {
-    const p = g.mesh.position.clone(); this.scene.remove(g.mesh); this.fx.explosion(p); if (this.mp && g.byPlayer) this.mp.noteBoom(p);
+    const p = g.mesh.position.clone(); this.scene.remove(g.mesh); this.fx.explosion(p); if (g.byPlayer) this.feats.blast = { k: 'nade', n: 0 }; if (this.mp && g.byPlayer) this.mp.noteBoom(p);
     const pd = p.distanceTo(this.player.chest()); sfx.boom(pd); this.shake = Math.max(this.shake, Math.max(0, 1.2 - pd / 20));
-    this.mission.splash(p, 6.5, 130, g.byPlayer ? 15 : 0, g.byPlayer ? 'player' : g.team === 'ally' ? 'ally' : 'enemy');
+    this.mission.splash(p, 6.5, 130, g.byPlayer ? 15 : 0, g.byPlayer ? 'player' : g.team === 'ally' ? 'ally' : 'enemy'); this.feats.blast = null;
   }
   updateGrenades(dt) {
     this.grenadeDanger = false;
@@ -328,8 +348,8 @@ class Game {
 
   // one confused soldier must never stop the whole game: reset him, and take him out if it keeps happening
   unitStep(M, e, dt) {
-    try { if (e.sleep) M.sleepStep(e, dt); else if (!e.dead && !e.aboard && !e.puppet && (e.lag || (this.half && !e.buddy && e.pos.distanceToSquared(this.camera.position) > 225))) {
-      /* at 60 pictures a second a man more than 15 m away still thinks 30 times a second, as he always did at 30; in between he slides on smoothly */
+    try { if (e.sleep) M.sleepStep(e, dt); else if (!e.dead && !e.aboard && !e.puppet && (e.lag || (!e.buddy && (this.half || !e.lite) && e.pos.distanceToSquared(this.camera.position) > (this.half ? 225 : 1225)))) {
+      /* at 60 pictures a second a man more than 15 m away still thinks 30 times a second, as he always did at 30; in between he slides on smoothly. On a slow computer that is true for men beyond 35 m (never for the light ones: they already take double steps, and four at once could carry them through a wall) */
       e.lagT = (e.lagT || 0) + dt; if ((this.frameNo + e.id) % (e.lag ? 3 : 2) === 0) { const d = e.lagT, x = e.pos.x, y = e.pos.y, z = e.pos.z; e.lagT = 0; e.update(d, this); const q = e.slide || (e.slide = new THREE.Vector3()); q.set(e.pos.x - x, e.pos.y - y, e.pos.z - z); if (q.lengthSq() > d * d * 80) q.set(0, 0, 0); else q.divideScalar(d); } else if (e.slide && e.root.visible) e.root.position.addScaledVector(e.slide, dt); }
     else { const d = dt + (e.lagT || 0); e.lagT = 0; e.update(d, this); } }
     catch (err) { this.unitErr = (this.unitErr || 0) + 1; e.errs = (e.errs || 0) + 1; if (this.unitErr < 6) console.error('unit', e.state, err);
@@ -363,19 +383,20 @@ class Game {
       for (const a of this.allies) this.unitStep(M, a, dt);
       { const S = this.story, say = S && S.lineT > 0.6 && S.cur ? (S.cur.startsWith('m_') ? 'miller' : S.cur.startsWith('k_') ? 'kang' : S.cur.startsWith('p_') ? 'park' : '') : '', c = this.camera.position; for (const a of this.allies) if ((a.buddy || a.puppet) && a.side !== 'rok' && !a.dead && a.root.visible && a.pos.distanceToSquared(c) < 900) faceTick(a, dt, a.side === say, this.elapsed); }
       this.updateGrenades(dt);
-      this.mission.update(dt);
+      this.mission.muster(); this.mission.update(dt);
       if (this.noiseT > 0) { this.noiseT -= dt; if (this.noiseT <= 0) this.noiseAt = null; }
-    } else if (this.player) this.player.updateCamera(dt);
+    } else if (this.state === 'menu' && this.menu3 && this.menu3.on) this.menu3.update(Math.min(dt, 0.1));
+    else if (this.player) this.player.updateCamera(dt);
     this.shake = Math.max(0, this.shake - dt * 1.5);
-    if (this.jet) this.jet.update(dt); if (this.strike) this.strike.update(dt); if (this.mission.mortars) this.mission.mortars.update(dt); if (this.heli) this.heli.update(dt); setRotor(this.rotorL || 0, this.rotorR || 1); this.rotorL = 0;
+    if (this.jet) this.jet.update(dt); if (this.strike) this.strike.update(dt); this.feats.update(dt); if (this.mission.mortars) this.mission.mortars.update(dt); if (this.heli) this.heli.update(dt); setRotor(this.rotorL || 0, this.rotorR || 1); this.rotorL = 0;
     if (this.details && this.details.update) this.details.update(dt);
     { const loud = !!(this.player && this.player.inJet) || !!(this.intro && this.intro.active); if (this.wasLoud && !loud) { setWind(0); setJet(0); } this.wasLoud = loud; }  // never leave wind/engine sound running
     if (this.story && (this.state === 'play' || (this.state === 'end' && this.mission.won && (this.map === 4 || this.map === 6)))) this.story.update(dt);   // the last words are spoken over the result screen
     this.ambience(dt);   // snow, civilians, engine sounds
     if (this.deco && (this.frameNo & 15) === 0) this.deco.update(this.camera.position, this.scene.fog.far);
     if (this.icn) this.icn.update(dt, this.camera.position, this.scene.fog.far);
-    this.fx.update(dt); this.updateFog(dt); if (this.sky) this.sky.position.copy(this.camera.position);
-    { const wantFar = (this.intro && this.intro.active && this.intro.stage !== 'plane') || this.player.inJet ? 3600 : 1200; if (this.camera.far !== wantFar) { this.camera.far = wantFar; this.camera.updateProjectionMatrix(); } }
+    this.fx.update(dt); if (this.juice) this.juice.update(dt); if (!(this.state === 'menu' && this.menu3 && this.menu3.on)) this.updateFog(dt); if (this.sky) this.sky.position.copy(this.camera.position);
+    { const wantFar = (this.intro && this.intro.active && this.intro.stage !== 'plane') || this.player.inJet || this.state === 'menu' ? 3600 : 1200; if (this.camera.far !== wantFar) { this.camera.far = wantFar; this.camera.updateProjectionMatrix(); } }
     if (this.nvgModel) { // goggles flip down in front of the eyes (or up and away)
       if (this.nvgAnim > 0) { this.nvgAnim -= dt; const k = 1 - Math.max(0, this.nvgAnim) / 0.4; const t = this.nvgDir > 0 ? k : 1 - k; this.nvgModel.visible = this.nvgAnim > 0;
         const off = new THREE.Vector3(0, 0.3 - t * 0.2, -0.24).applyQuaternion(this.camera.quaternion); this.nvgModel.position.copy(this.camera.position).add(off);
@@ -389,7 +410,7 @@ class Game {
     this.vmCam.position.copy(this.camera.position); this.vmCam.quaternion.copy(this.camera.quaternion);
     if (this.vmCam.fov !== this.camera.fov) { this.vmCam.fov = this.camera.fov; this.vmCam.updateProjectionMatrix(); }
     r.autoClear = true;
-    const inPlane = this.intro && this.intro.active && this.intro.stage === 'plane';
+    const inPlane = this.intro && this.intro.active && this.intro.stage === 'plane' && !(this.state === 'menu' && this.menu3 && this.menu3.on);
     const scn = inPlane ? this.intro.scene : this.scene;
     Soldier.tick++;
     if (this.outline) { this.outline.autoClear = true; this.outline.render(scn, this.camera); } else r.render(scn, this.camera);
@@ -423,12 +444,13 @@ const input = {
     this.firePrev = fire; return touch.on ? touch.fill(o) : o;
   },
 };
+// somebody who writes a name or an opinion does not play: no key may reach the game (Space and / belong to the text, a "C" in a name must not make you crouch)
+const typing = e => { const t = e.target; return !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox')); };
 addEventListener('keydown', e => {
+  if (typing(e)) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Slash'].includes(e.code)) e.preventDefault();
   if (!input.keys[e.code]) {
-    if (e.code === 'KeyC') input.crouchToggle = !input.crouchToggle;
-    if (e.code === 'KeyE') input.adsToggle = !input.adsToggle;
-    if (e.code === 'Tab') game.hud && game.hud.toggleInv();
+    if (game.state === 'play') { if (e.code === 'KeyC') input.crouchToggle = !input.crouchToggle; if (e.code === 'KeyE') input.adsToggle = !input.adsToggle; if (e.code === 'Tab') game.hud && game.hud.toggleInv(); }
     input.edge[e.code] = true;
     if (e.code === 'Escape' || e.code === 'KeyP') { if (game.state === 'play') game.pause(); }
   }
@@ -444,10 +466,12 @@ addEventListener('mousedown', e => { if (game.state !== 'play' || touch.on) retu
 addEventListener('mouseup', e => { if (touch.on) return; if (e.button === 0) input.mouseL = false; if (e.button === 2) input.mouseR = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (game.state === 'play') input.wheel = e.deltaY > 0 ? 1 : -1; }, { passive: true });
-document.addEventListener('pointerlockchange', () => { input.locked = !!document.pointerLockElement; });
+// the browser itself uses the first Esc to give the mouse back: that is the moment to pause, not the second Esc
+document.addEventListener('pointerlockchange', () => { const was = input.locked; input.locked = !!document.pointerLockElement; if (was && !input.locked && game.state === 'play' && !game.menuOpen && !touch.on && !TEST) game.pause(); });
 
 // ---------- UI wiring ----------
-const game = new Game(); window.__game = game; game.heightAt = heightAt; game.collapsedRuins = collapsedRuins; game.RUIN = RUIN;
+const game = new Game(); window.__game = game; game.heightAt = heightAt; game.collapsedRuins = collapsedRuins; game.RUIN = RUIN; game.SETS = SETS; game.feats = new Feats(game);
+const ui = game.ui = setupMenu(game, { settings, save: saveSettings, soloMode, version: 'v' + (typeof VERSION === 'undefined' ? '' : VERSION), test: TEST });
 function bindSettings() {
   $('optQuality').value = settings.quality; $('optAssist').checked = settings.aimAssist; $('optSens').value = settings.sens; $('optVol').value = settings.volume; $('optFps').checked = settings.showFps;
   $('fps').style.display = settings.showFps ? 'block' : 'none';
@@ -458,44 +482,44 @@ function bindSettings() {
   $('optFps').onchange = e => { settings.showFps = e.target.checked; $('fps').style.display = settings.showFps ? 'block' : 'none'; saveSettings(); };
 }
 bindSettings();
-if (game.map === 2) {
-  document.querySelectorAll('#loading h1, #menu h1').forEach(h => h.innerHTML = '<small>english-ground</small>지옥의 참호전 · 351고지');
-  document.querySelector('#menu .sub').textContent = '국군·미군 연합 부대가 참호를 지킨다. 북한군 T-90 전차 10대와 보병이 돌격해 온다! 아군 전차 4대와 RPG로 막아낸 뒤 북한군 1차 참호를 탈환하고 351고지 정상을 점령하라. 아군 전차 옆에서 E를 누르면 직접 몰 수 있어요.';
-}
-if (game.map === 4) document.querySelector('#menu .sub').innerHTML = 'C-17에서 국립중앙박물관으로 강하! 고도 250 m에서 <b>/</b> 키로 낙하산을 펴세요. 착지하면 북한군 100명이 밀려옵니다. 막아낸 뒤 용산 → 케이블 → N서울타워 → 집라인 → 시청역 지하 요새 → 서울광장으로 진격해 <b>북한군 지휘소 코어 2개</b>를 모두 파괴하면 승리. 바닥의 노란 화살표가 길을 알려줘요.';
-if (game.map === 6) document.querySelector('#menu .sub').innerHTML = '항공모함에서 출발! <b>상륙정(LCAC)</b>을 타고 마시안 해변에 상륙하거나(ASSAULT 1), <b>헬기</b>로 공항고속도로에 내려 적 전차를 빼앗으세요(ASSAULT 3). 갑판의 <b>KF-16</b>도 탈 수 있어요. 레이더 기지나 톨게이트를 점령한 뒤 <b>제1여객터미널(Main Base)</b>의 코어를 부수고 60초 동안 지키면 승리. 적을 14명 처치하면 <b>Y</b>로 공중 지원!';
-if (game.map === 7) document.querySelector('#menu .sub').innerHTML = '북한군이 쳐들어오기 전, 한국을 본떠 만든 <b>실전 훈련장</b>! <b>디에이치 자이 개포</b> 아파트에서 살아남으세요! <b>개인전</b>은 마지막 한 명, <b>팀전</b>은 마지막 한 팀이 이겨요. <b>전갈부대 헬기</b>가 맵을 가로질러 날아가요. 원하는 곳에서 <b>Space</b>로 뛰어내리세요! 가진 건 권총 한 자루. 건물 <b>1층</b>은 모두 들어갈 수 있어요. 거기서 총·탄약과 <b>회복(U) · 신속(I) · 힘(O)</b> 물약을 찾고, 세워진 전차와 험비를 <b>Z</b>로 타세요. 가장 좋은 총은 <b>THE H</b> 단지에 많아요. 낮은 건물은 1층 <b>사다리</b>로 옥상까지 올라가고, 높은 건물은 <b>짚라인</b>으로 건너가요. 옥상에서 뛰어내리면 <b>/</b>로 낙하산! <b>자기장</b>은 매번 다른 곳으로 좁아지니 지도(<b>N</b>: 크게)의 하얀 원 안으로! 총을 쏘면 소리를 듣고 봇이 몰려와요. 하늘에서 떨어지는 <b>보급 상자</b>, 빨간 원의 <b>폭격</b>, 주황색 <b>점프대</b>, 숨어 있는 <b>황금 전갈 5마리</b>(다 찾으면 AR-INF!), 중앙 고지의 <b>전갈 대장</b>도 있어요. 혼자 하면 봇 59명과 싸워요.<br><small>지도 © OpenStreetMap contributors</small>';
-if (game.map === 5) document.querySelector('#menu .sub').innerHTML = '강원도 양구, 캠프 페이지. 오프닝 영상이 끝나는 바로 그 자리에서 시작! <b>분대원 5명(강태훈·밀러·박도현·이준호·최민재)</b>과 함께 사격선에서 북한군 대군을 막고, 방어선이 무너지면 <b>헬기 활주로</b>까지 후퇴하세요. 45초를 버티면 헬기가 옵니다. 헬기 옆에서 <b>Z</b>로 탑승하면 탈출 성공. 총알이 많이 날아오면 <b>V</b>로 방패를 세우고 <b>C</b>로 앉으세요.';
-if (game.map === 7) { // alone: everybody for himself, or two teams of 30
-  const d = document.createElement('div'); d.className = 'row'; d.id = 'soloMode'; d.style.cssText = 'gap:8px;justify-content:flex-start;align-items:center;margin:0 0 12px'; d.append('혼자 할 때 '); for (const [k, t] of [['solo', '개인전'], ['team', '팀전 (30 대 30)']]) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.dataset.k = k; b.textContent = t; b.style.cssText = 'padding:8px 14px;font-size:14px'; b.onclick = () => { try { localStorage.setItem('duty7mode', k); } catch (e) {} mark(); if (game.state === 'menu') game.resetLevel(); }; d.append(b); }
-  const mark = () => { for (const b of d.querySelectorAll('button')) { const on = b.dataset.k === soloMode(); b.style.background = on ? '#c0392b' : '#2a3646'; b.style.outline = on ? '2px solid #ffd36a' : 'none'; } }; mark(); $('mapPick').after(d);
-}
 setupTouch(game, input, settings, saveSettings, initAudio);
-$('btnStart').onclick = () => game.start();
-const lobby = setupLobby(game); { const b = document.createElement('button'); b.className = 'btn'; b.id = 'btnMp'; b.style.background = '#2b6cb0'; b.style.marginLeft = '10px'; b.textContent = '멀티플레이 ▶'; $('btnStart').after(b); b.onclick = () => { if (game.map < 4) { alert('멀티플레이는 캠프 페이지 · 서울 탈환 · 인천 탈환 · 전갈부대: 훈련 맵에서 돼요'); return; } lobby.open(); }; }
-$('btnResume').onclick = () => { $('pause').classList.add('hidden'); if (game.menuOpen) { game.menuOpen = false; input.lock(); return; } game.state = 'play'; input.lock(); };
+$('btnStart').onclick = () => { if (ui.busy) return; initAudio(); setVolume(settings.volume); if (touch.on && touch.coarse) touch.goFull(); ui.card(() => game.start()); };
+const lobby = setupLobby(game, ui); $('btnMp').onclick = () => lobby.open();
+$('btnResume').onclick = () => { ui.pause(false); if (game.menuOpen) { game.menuOpen = false; input.lock(); return; } game.state = 'play'; input.lock(); };
 $('btnRestart').onclick = () => { if (game.mp) { location.reload(); return; } game.resetLevel(); game.start(); };
 $('btnCheckpoint').onclick = () => game.continueFromCheckpoint();
-$('btnAgain').onclick = () => { if (game.mp) { location.reload(); return; } game.resetLevel(); game.state = 'menu'; input.unlock(); input.keys = {}; input.adsToggle = input.crouchToggle = false;
-  $('end').classList.add('hidden'); $('hud').classList.add('hidden'); $('menu').classList.remove('hidden'); };
+const toMenu = () => { if (game.mp) { location.reload(); return; } ui.pause(false); game.resetLevel(); game.state = 'menu'; input.unlock(); input.keys = {}; input.adsToggle = input.crouchToggle = false;
+  $('end').classList.add('hidden'); $('hud').classList.add('hidden'); ui.show(); if (!TEST) game.menu3.begin(); };
+$('btnAgain').onclick = $('btnQuit').onclick = toMenu; $('btnRetry').onclick = () => $('btnRestart').onclick(); $('btnTell').onclick = () => { toMenu(); ui.open('fb'); };
 $('btnApply').onclick = () => location.reload();
 document.querySelectorAll('.qualityTag').forEach(e => e.textContent = { low: '저', medium: '중', high: '고' }[settings.quality]);
 
 // ---------- loop ----------
 const IDLE = { dx: 0, dy: 0, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, ads: false, fire: false, firePressed: false, reload: false, grenade: false, slot: -1, swap: false, cycle: 0, drop: false, scopeT: false, shield: false, interact: false, chute: false };
-let last = performance.now();
+let last = performance.now(), menuT = 0;
+// How fine the picture is drawn. Below 40 pictures a second it is made coarser, but only if that really helps: when the processor is the slow part a blurred picture is not
+// one bit faster, so it goes back to sharp. And a picture that was made coarser once is tried finer again from time to time (it used to stay blurred until the game ran at 57).
+const sharp = window.__sharp = { dir: 0, r: 0, f: 0, down: 0, up: 0, dW: 30, uW: 20,
+  reset() { this.dir = this.down = this.up = 0; this.dW = 30; this.uW = 20; },
+  next(r, fps, lo, cap) { this.down -= 1.5; this.up -= 1.5; const d = this.dir; this.dir = 0;
+    if (d < 0 && fps < this.f * 1.1) { this.down = this.dW; this.dW = Math.min(150, this.dW * 2); return this.r; }          /* coarser, and no faster: back */
+    if (d > 0 && fps < this.f * 0.93) { this.up = this.uW; this.uW = Math.min(160, this.uW * 2); return this.r; }         /* finer, and slower: back */
+    this.r = r; this.f = fps; if (fps > 57) return Math.min(cap, r * 1.06);
+    if (fps < 40 && r > lo + 0.005 && this.down <= 0) { this.dir = -1; return Math.max(lo, r * 0.8); }
+    if (r < cap - 0.005 && this.up <= 0 && d >= 0) { this.dir = 1; return Math.min(cap, r * 1.13); }
+    return r; } };
 function frame(now) {
-  const realDt = Math.min(0.1, (now - last) / 1000); last = now;
+  let realDt = Math.min(0.1, (now - last) / 1000); last = now;
   if (game.state !== 'loading') { touch.update();
+    /* the menu: 30 pictures a second are enough for a slow camera, */ if (game.state === 'menu') { menuT += realDt; if (menuT < 0.03) { requestAnimationFrame(frame); return; } realDt = Math.min(0.1, menuT); menuT = 0; }
     let inp = input.read(realDt); if (game.menuOpen) inp = { ...inp, ...IDLE };
     // each part on its own: if one fails the picture keeps moving instead of freezing
     for (const part of [() => { let d = Math.min(realDt, 1 / 30); if (game.slowT > 0) { game.slowT -= realDt; d *= 0.3; } if (touch.turned && !game.mp) return; game.step(d, inp); }, () => game.render(), () => game.hud.update(realDt, realDt)]) try { part(); }
     catch (err) { if (!game.errShown) { game.errShown = true; console.error(err); game.hud.toast('오류: ' + String(err && err.message || err).slice(0, 90) + ' @' + ((err && err.stack || '').split('\n')[1] || '').trim().slice(0, 60)); } }
-    { const f = !!(game.film && game.film.on); if (f !== !!Soldier.cine) { Soldier.cine = f; if (f) { game.ratio0 = game.ratio; game.ratio = Math.max(game.ratio, 1.1); } else game.ratio = Math.min(game.ratio0 || game.q.pixelRatio, game.q.pixelRatio); game.renderer.setPixelRatio(game.ratio); game.perfT = game.perfN = 0; } }   // the films are drawn finer (smooth outlines); a slow computer comes down again by itself
+    { const f = !!(game.film && game.film.on) || !!(game.menu3 && game.menu3.on); if (f !== !!Soldier.cine) { Soldier.cine = f; if (f) { game.ratio0 = game.ratio; game.ratio = Math.max(game.ratio, 1.1); } else game.ratio = Math.min(game.ratio0 || game.q.pixelRatio, game.q.pixelRatio); game.renderer.setPixelRatio(game.ratio); game.perfT = game.perfN = 0; sharp.reset(); } }   // the films are drawn finer (smooth outlines); a slow computer comes down again by itself
     if (game.state === 'play') { // dynamic resolution: keep ~45+ fps
       game.perfT += realDt; game.perfN++;
-      if (game.perfT > 1.5) { const fps = game.perfN / game.perfT; game.perfT = 0; game.perfN = 0;
-        const cap = game.film && game.film.on ? 1.25 : game.q.pixelRatio; let r = game.ratio; if (fps < 40) r = Math.max(game.q.minRatio, r * (fps < 25 ? 0.8 : 0.9)); else if (fps > 57) r = Math.min(Math.max(cap, game.q.pixelRatio), r * 1.06);
+      if (game.perfT > 1.5) { const fps = game.perfN / game.perfT; game.perfT = 0; game.perfN = 0; const r = sharp.next(game.ratio, fps, game.q.minRatio, Math.max(game.film && game.film.on ? 1.25 : 0, game.q.pixelRatio));
         if (Math.abs(r - game.ratio) > 0.01) { game.ratio = r; game.renderer.setPixelRatio(r); } } }
   }
   requestAnimationFrame(frame);

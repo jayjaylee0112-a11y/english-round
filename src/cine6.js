@@ -12,28 +12,29 @@ import { grip, faceTick } from './heroes.js';
 import { lowGun } from './pose.js';
 import { track, sfx } from './audio.js';
 
-const VOICE = 'cole_incheon';   // Cole's second half in assets/snd: the lengths below are the lengths of its lines ('' = subtitles and music only)
+const VOICE = 'cole_incheon2';   // Cole's second half in assets/snd: the lengths below are the lengths of its lines ('' = subtitles and music only)
 const T1 = 48.62;   // up to here the picture runs on the recording of the Seoul film
+const TB = T1 + 0.42;   // here the second recording starts: one breath between the two
 // the second half: [English, Korean, seconds, pause after it]
 export const LINES = [
-  ['Yeoncheon fell. Then Ganghwa Island.', '연천이 무너졌고, 강화도도 점령당했다.', 3.16, 0.45],
-  ['The ROK Army moved its people into Incheon Airport, and pulled together every soldier who made it out of Ganghwa.', '국군은 국민을 인천공항으로 대피시키고, 강화도에서 후퇴한 군인들을 모두 모았다.', 6.83, 0.35],
-  ['They turned that airport into a fortress.', '그리고 공항을 요새로 만들었다.', 2.56, 0.75],
-  ['But the government sent its troops and supplies to Chuncheon and Yeoncheon. The airport got almost nothing.', '하지만 정부는 춘천과 연천에 병력과 보급을 몰아줬고, 인천공항에는 거의 아무것도 오지 않았다.', 5.62, 0.55],
-  ['That’s when North Korea landed at Wangsan Harbor.', '바로 그때, 북한군이 왕산항에 상륙했다.', 2.76, 0.55],
-  ['They hit hard, and they came to wipe out every last defender.', '거세게 몰아치며 국군을 괴멸시키려 했다.', 3.83, 0.75],
-  ['Our army blew up the Incheon Bridge,', '국군은 인천대교를 폭파하고,', 1.97, 0.22],
-  ['and rushed the civilians out on the airport expressway.', '공항고속도로로 민간인을 급히 대피시켰다.', 2.92, 0.55],
-  ['But the enemy was too fast. Only one in four made it out.', '하지만 북한군이 너무 빨랐다. 빠져나온 사람은 네 명 중 한 명뿐이었다.', 3.71, 0.9],
-  ['The rest were killed without mercy.', '나머지는 무참히 학살당했다.', 1.99, 1.0],
-  ['And nobody had time to blow the expressway.', '그리고 공항고속도로는 끝내 폭파하지 못했다.', 2.35, 0.4],
-  ['The enemy drove straight across it, into the heart of Incheon.', '북한군은 그 길을 그대로 건너 인천 시내까지 돌파했다.', 3.34, 0.45],
-  ['Five hours later, Incheon City Hall was gone.', '다섯 시간 뒤, 인천시청이 점령됐다.', 3.38, 0.8],
-  ['That’s why we’re here.', '그래서 우리가 왔다.', 1.39, 0.5],
-  ['We launch from this carrier, hit the beach, and take that airport back.', '이 항공모함에서 출발해 해변에 상륙하고, 공항을 되찾는다.', 4.16, 0.6],
-  ['Get to the landing craft. Let’s move!', '상륙정으로 가라. 출발!', 2.138, 0],
+  ['Yeoncheon fell. Then Ganghwa Island.', '연천이 무너졌고, 강화도도 점령당했다.', 3.10, 0.60],
+  ['The ROK Army moved its people into Incheon Airport, and pulled together every soldier who made it out of Ganghwa.', '국군은 국민을 인천공항으로 대피시키고, 강화도에서 후퇴한 군인들을 모두 모았다.', 6.74, 0.68],
+  ['They turned that airport into a fortress.', '그리고 공항을 요새로 만들었다.', 2.46, 0.54],
+  ['But the government sent its troops and supplies to Chuncheon and Yeoncheon. The airport got almost nothing.', '하지만 정부는 춘천과 연천에 병력과 보급을 몰아줬고, 인천공항에는 거의 아무것도 오지 않았다.', 6.20, 0.52],
+  ['That’s when North Korea landed at Wangsan Harbor.', '바로 그때, 북한군이 왕산항에 상륙했다.', 2.78, 0.50],
+  ['They hit hard, and they came to wipe out every last defender.', '거세게 몰아치며 국군을 괴멸시키려 했다.', 4.04, 0.52],
+  ['Our army blew up the Incheon Bridge,', '국군은 인천대교를 폭파하고,', 2.12, 0.06],
+  ['and rushed the civilians out on the airport expressway.', '공항고속도로로 민간인을 급히 대피시켰다.', 2.74, 0.60],
+  ['But the enemy was too fast. Only one in four made it out.', '하지만 북한군이 너무 빨랐다. 빠져나온 사람은 네 명 중 한 명뿐이었다.', 3.84, 0.58],
+  ['The rest were killed without mercy.', '나머지는 무참히 학살당했다.', 2.12, 0.50],
+  ['And nobody had time to blow the expressway.', '그리고 공항고속도로는 끝내 폭파하지 못했다.', 2.22, 0.50],
+  ['The enemy drove straight across it, into the heart of Incheon.', '북한군은 그 길을 그대로 건너 인천 시내까지 돌파했다.', 3.48, 0.68],
+  ['Five hours later, Incheon City Hall was gone.', '다섯 시간 뒤, 인천시청이 점령됐다.', 3.42, 0.56],
+  ['That’s why we’re here.', '그래서 우리가 왔다.', 1.14, 0.46],
+  ['We launch from this carrier, hit the beach, and take that airport back.', '이 항공모함에서 출발해 해변에 상륙하고, 공항을 되찾는다.', 4.28, 0.54],
+  ['Get to the landing craft. Let’s move!', '상륙정으로 가라. 출발!', 1.90, 0.00],
 ];
-const L = []; { let t = T1 + 0.25;   /* the recording starts with a quarter of a second of silence */  for (const [, , d, p] of LINES) { L.push([t, t + d]); t += d + p; } } const s = i => L[i][0], e = i => L[i][1];
+const L = []; { let t = TB + 0.06;  for (const [, , d, p] of LINES) { L.push([t, t + d]); t += d + p; } } const s = i => L[i][0], e = i => L[i][1];
 export const END = e(15) + 1.3;
 // pictures in 3D: [name, from, to]; everything else is the map
 const SHOTS = [['fort', s(2) - 0.15, e(2) + 0.2], ['land', s(4) + 1.75, e(5) + 0.25], ['evac', s(7) - 0.1, e(8) + 0.25], ['fire', e(8) + 0.25, e(9) + 0.45], ['deck', s(13) - 0.35, END + 1]];
@@ -41,7 +42,7 @@ const WANG = [126.352, 37.458], AIR = [126.452, 37.462], HALL = [126.7052, 37.45
 const BRIDGE = [126.497, 37.437, 126.53, 37.418, 126.567, 37.411, 126.602, 37.397, 126.634, 37.387], ROAD = [126.452, 37.458, 126.487, 37.476, 126.524, 37.502, 126.556, 37.527, 126.583, 37.546, 126.612, 37.553, 126.636, 37.548], CITY = [126.636, 37.548, 126.652, 37.52, 126.668, 37.497, 126.688, 37.474, 126.7052, 37.4562];
 const cut = a => a.filter(q => q[0] < 48.4), late = (q, t) => [...q.slice(0, q.length - 1), t];
 const STORY = {
-  end: 1e9, SUBS: [...SUBS.filter(q => q[0] < 48), ...LINES.map((q, i) => [s(i), e(i) + 0.12, q[0], q[1]])],
+  end: 1e9, smooth: T1, SUBS: [...SUBS.filter(q => q[0] < 48), ...LINES.map((q, i) => [s(i), e(i) + 0.12, q[0], q[1]])],
   CAM: [...cut(CAM), [s(0) + 0.6, 126.95, 37.98, 1.45], [e(0), 126.62, 37.78, 0.85], [s(1) + 1.6, 126.55, 37.6, 0.64], [e(1), 126.5, 37.55, 0.52], [s(3), 126.62, 37.6, 0.6], [s(3) + 2.2, 127.12, 37.74, 1.35], [e(3) - 0.4, 126.95, 37.7, 1.1], [s(4) + 0.5, 126.46, 37.48, 0.4], [s(4) + 1.8, 126.4, 37.465, 0.27], [e(5), 126.53, 37.45, 0.36], [s(6) + 0.4, 126.555, 37.43, 0.27], [e(6), 126.56, 37.425, 0.24], [e(9), 126.54, 37.49, 0.32], [s(10) + 0.4, 126.56, 37.5, 0.27], [e(10), 126.575, 37.51, 0.25], [s(11) + 1.2, 126.62, 37.505, 0.29], [e(11), 126.66, 37.49, 0.27], [e(12), 126.7, 37.462, 0.2], [e(12) + 9, 126.7, 37.462, 0.19]],
   OCC: [...OCC.slice(0, 5), [s(0) + 0.6, [37.85, 37.85, 37.9, 37.92, 37.95, 37.95, 37.96, 37.93, 37.72, 37.83, 37.9, 37.88]], [e(0) + 0.2, [37.6, 37.6, 37.6, 37.84, 37.9, 37.9, 37.92, 37.9, 37.72, 37.83, 37.9, 37.88]], [s(4) + 1.2, [37.6, 37.6, 37.6, 37.84, 37.9, 37.9, 37.92, 37.9, 37.72, 37.83, 37.9, 37.88]], [e(5) + 0.4, [37.3, 37.37, 37.53, 37.8, 37.88, 37.88, 37.9, 37.88, 37.72, 37.83, 37.9, 37.88]], [e(9), [37.3, 37.3, 37.4, 37.74, 37.86, 37.87, 37.88, 37.86, 37.7, 37.82, 37.9, 37.88]], [s(11) + 0.6, [37.3, 37.3, 37.37, 37.68, 37.84, 37.86, 37.88, 37.86, 37.7, 37.82, 37.9, 37.88]], [e(12) - 1.2, [37.25, 37.25, 37.3, 37.4, 37.56, 37.7, 37.8, 37.84, 37.7, 37.82, 37.9, 37.88]], [e(12), [37.25, 37.25, 37.3, 37.38, 37.52, 37.68, 37.8, 37.84, 37.7, 37.82, 37.9, 37.88]]],
   ARROWS: [...cut(ARROWS), [s(0) + 1.5, 126.6, 38.05, 126.49, 37.79, -0.15, RED, 3], [s(1) + 0.9, 126.47, 37.68, 126.46, 37.49, 0.14, BLUE, 4.5], [s(1) + 0.4, 126.78, 37.58, 126.5, 37.475, 0.12, BLUE, 5], [s(3) + 1.5, 127.0, 37.6, 127.07, 38.02, -0.08, BLUE, 4.2, 1.5], [s(3) + 1.2, 127.05, 37.58, 127.65, 37.85, -0.1, BLUE, 4.4, 1.5],
@@ -70,7 +71,7 @@ coast(C, t, span, lw) { const k = t > T1 ? ramp(1.6 - span, 0, 0.45) : 0, o = Ma
   },
 };
 
-const MOUTH = '00119850128973345311343211000000000000000245545886211642196101377544441000168109215431000034101194119866961376100884211100000000000000177149686775242227742000006940389993100000';   // how loud he speaks on the carrier, 20 times a second
+const MOUTH = '22995123676334411543110000000000278555665213553259430257642111000000791173376412100015310244941168305741154310087311100000000000496172756764531156310000000494135985210000';   // how loud he speaks on the carrier, 20 times a second
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a);
 const tm = (hex, o = {}) => new THREE.MeshToonMaterial({ color: hex, gradientMap: toonRamp, ...o });
 function nkFlag() { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#024fa2'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#fff'; x.fillRect(0, 21, 256, 86); x.fillStyle = '#ed1c27'; x.fillRect(0, 25, 256, 78); x.fillStyle = '#fff'; x.beginPath(); x.arc(85, 64, 29, 0, 7); x.fill(); x.fillStyle = '#ed1c27'; x.beginPath(); for (let i = 0; i < 10; i++) { const r = i & 1 ? 10.6 : 27.5, a = -Math.PI / 2 + i * Math.PI / 5; x.lineTo(85 + Math.cos(a) * r, 64 + Math.sin(a) * r); } x.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
@@ -86,21 +87,27 @@ const pose = (c, t, run) => { const w = Math.sin(t * 10 + c.ph) * run; c.legs[0]
 const sit = c => { for (const l of c.legs) l.rotation.x = -1.45; c.arms[0].rotation.x = -0.9; c.arms[1].rotation.x = -0.9; };
 
 export class Cine6 extends Cine {
-  constructor(g) { super(g, STORY); this.fineP = rings(COAST, 10000); this.aud2 = VOICE ? track(VOICE) : null; this.aud.preload(); if (this.aud2) this.aud2.preload(); this.seen = false; this.shot = null; this.grp = null; this.shotsList = SHOTS; this.dark = document.createElement('div'); this.dark.style.cssText = 'position:absolute;inset:0;background:#05080b;opacity:0;z-index:0'; this.el.insertBefore(this.dark, this.el.firstChild); }
+  constructor(g) { super(g, STORY); this.fineP = rings(COAST, 10000); this.aud2 = VOICE ? track(VOICE) : null; this.aud.preload(); if (this.aud2) this.aud2.preload(); this.seen = false; this.shot = null; this.grp = null; this.shotsList = SHOTS; this.old = document.createElement('canvas'); this.old.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:0;z-index:0'; this.bgm2 = track('bgm_opening', true); this.dark = document.createElement('div'); this.dark.style.cssText = 'position:absolute;inset:0;background:#05080b;opacity:0;z-index:0'; this.el.insertBefore(this.dark, this.el.firstChild); this.el.insertBefore(this.old, this.dark); }
   get covers() { return !this.shot; }
-  start() { if (this.seen) return false; this.seen = true; this.made = 0; super.start(() => {}); this.over = false; this.fire = []; return true; }
-  stop() { if (!this.on) return; if (this.aud2) this.aud2.stop(); super.stop(false); this.strike(); this.done && this.done(); }
-  pause() { super.pause(); if (this.aud2) this.aud2.stop(); }
+  start() { if (this.seen) return false; this.seen = true; this.made = 0; super.start(() => {}); this.over = false; this.fire = []; this.mixT = 0; this.old.style.opacity = 0; return true; }
+  stop() { if (!this.on) return; if (this.aud2) this.aud2.stop(); if (this.bgm2.playing()) this.bgm2.fade(0.6); else this.bgm2.stop(); super.stop(false); this.strike(); this.done && this.done(); }
+  pause() { super.pause(); this.bgm2.stop(); if (this.aud2) this.aud2.stop(); }
+  // one picture melts into the next: the last one is kept on a canvas of its own and fades away
+  keep(was3) {
+    const g = this.g, o = this.old, W = Math.min(this.lite ? 960 : 1280, innerWidth) | 0, H = W * innerHeight / innerWidth | 0; if (o.width !== W || o.height !== H) { o.width = W; o.height = H; }
+    try { const x = o.getContext('2d'); if (was3) { g.render(); x.drawImage(g.renderer.domElement, 0, 0, W, H); if (was3 === 'evac') x.drawImage(this.cv, 0, 0, W, H); } else x.drawImage(this.cv, 0, 0, W, H); this.mixT = 0.65; } catch (e) { this.mixT = 0; }
+  }
   update(dt, inp) {
     if (!this.on) return; const A = this.aud, B = this.aud2, g = this.g;
-    if (this.t < T1) { if (A.playing()) this.t = Math.max(this.t, A.time()); else if (A.loading() && this.wait < 8) this.wait += dt; else if (!A.play(this.t)) this.t += dt; }
-    else { if (A.playing()) A.stop(); if (B && B.playing()) this.t = Math.max(this.t, T1 + B.time()); else if (!(B && B.loading() && this.wait < 8) && !(B && B.play(this.t - T1))) this.t += dt; }
+    if (this.t < T1) { if (A.playing()) this.clock(A, dt); else if (A.loading() && this.wait < 8) this.wait += dt; else { A.play(this.t); this.t += dt; } }
+    else { if (A.playing()) A.stop(); if (this.t < TB) this.t += dt; else if (B && B.playing()) this.clock(B, dt, TB); else if (!(B && B.loading() && this.wait < 8)) { if (B) B.play(this.t - TB); this.t += dt; } }
     if (inp && inp.skip && this.t > 0.3) return this.stop(); const t = this.t; if (t >= END) return this.stop();
-    if (!this.bgm.playing() && !this.bgm.loading()) this.bgm.play(t % 80); this.bgm.level(t > 29.75 && t < 31.9 ? 0 : 0.25);
-    const S = this.S.SUBS; let n = -1; for (let i = 0; i < S.length; i++) if (t >= S[i][0] && t < S[i][1]) n = i; if (n !== this.sub) { this.sub = n; this.en.textContent = n < 0 ? '' : S[n][2]; this.ko.textContent = n < 0 ? '' : S[n][3]; }
-    if (B && t > 15 && t < T1) B.loading();   /* decoded before it is needed */
-    this.prepare(); let sh = null, k = 0; for (const q of SHOTS) { if (t >= q[1] && t < q[2]) sh = q; for (const c of [q[1], q[2]]) k = Math.max(k, 1 - Math.abs(t - c) / 0.22); } this.dark.style.opacity = cl(k);
-    if ((sh && sh[0]) !== (this.shot && this.shot[0])) { this.shot = sh; this.cv.style.display = sh ? 'none' : 'block'; this.enter(sh && sh[0]); this.drawT = 0; if (sh && sh[0] === 'evac') this.cv.style.display = 'block'; }
+    if (t < 90) { if (!this.bgm.playing() && !this.bgm.loading()) this.bgm.play(t); this.bgm.level(t > 29.75 && t < 31.9 ? 0 : 0.25); } else { if (this.bgm.playing()) this.bgm.fade(4); if (!this.bgm2.playing() && !this.bgm2.loading()) this.bgm2.play(t - 84); this.bgm2.level(0.25); }   /* the music is 95 seconds long: its beginning comes in under its end */
+    const S = this.S.SUBS; let n = -1; for (let i = 0; i < S.length; i++) if (t >= S[i][0] && t < S[i][1]) n = i; if (n !== this.sub) { this.sub = n; this.en.textContent = n < 0 ? '' : S[n][2]; this.ko.textContent = n < 0 ? '' : S[n][3]; const q = this.en.parentNode; q.classList.remove('new'); if (n >= 0) { void q.offsetWidth; q.classList.add('new'); } }
+    if (B && t > 15 && t < T1) B.loading(); if (t > 70 && t < 90) this.bgm2.loading();   /* decoded before it is needed */
+    this.prepare(); let sh = null, k = 0; for (const q of SHOTS) { if (t >= q[1] && t < q[2]) sh = q; if (q[0] === 'fire') k = Math.max(1 - Math.abs(t - q[1]) / 0.3, 1 - Math.abs(t - q[2]) / 0.4); } this.dark.style.opacity = ss(cl(k));   /* black only around the shooting; everything else melts */
+    if (this.mixT > 0) { this.mixT -= dt; this.old.style.opacity = ss(cl(this.mixT / 0.65)); }
+    if ((sh && sh[0]) !== (this.shot && this.shot[0])) { if (k < 0.5) this.keep(this.shot && this.shot[0]); this.shot = sh; this.cv.style.display = sh ? 'none' : 'block'; this.enter(sh && sh[0]); this.drawT = 0; if (sh && sh[0] === 'evac') this.cv.style.display = 'block'; }
     if (this.shot) this.play3(dt, t); else if ((this.drawT -= dt) <= 0) { this.drawT = this.lite ? 1 / 21 : 1 / 31; this.draw(t); this.cv.style.opacity = 1; }
     if (this.t > s(6) + 0.8 && !this.bang) { this.bang = true; this.hear('boom', 14); }
   }

@@ -230,7 +230,7 @@ export class MP {
     cam.position.copy(this.cp); cam.rotation.set(this.cpitch, this.cyaw, 0, 'YXZ'); cam.updateMatrixWorld();
     p.pos.set(this.cp.x, heightAt(this.cp.x, this.cp.z), this.cp.z); p.y = p.pos.y; p.yaw = this.cyaw;   // chunks, fog and sounds follow the camera
     if ((this.hudT = (this.hudT || 0) - dt) <= 0) { this.hudT = 0.5; const list = this.avatarList(); const alive = list.filter(a => a.alive && a.has).length;
-      g.hud.el.objText.textContent = `관전 중 (호스트) · 방 ${this.code} · 플레이어 ${list.length}명 (생존 ${alive}) · WASD 이동 · Shift 빠르게 · Space/C 위아래 · N 플레이어 따라가기` + (f ? ` · 따라가는 중: ${f.name}` : ''); }
+      g.hud.text(g.hud.el.objText, `관전 중 (호스트) · 방 ${this.code} · 플레이어 ${list.length}명 (생존 ${alive}) · WASD 이동 · Shift 빠르게 · Space/C 위아래 · N 플레이어 따라가기` + (f ? ` · 따라가는 중: ${f.name}` : '')); }
   }
   cycleFollow() { const l = this.avatarList().filter(a => a.has && !a.inPlane); if (!l.length) { this.followId = null; return; } const i = l.findIndex(a => a.id === this.followId); this.followId = l[(i + 1) % l.length].id; this.game.hud.toast('따라가기: ' + this.avatars.get(this.followId).name); }
 }

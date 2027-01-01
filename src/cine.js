@@ -61,10 +61,16 @@ const css = `
 #cine .who{position:absolute;left:24px;top:0;height:7vh;display:flex;align-items:center;font:800 12px ui-monospace,monospace;letter-spacing:2px;color:#ffcf6a}
 #cine .skip{position:absolute;right:24px;bottom:0;height:7vh;display:flex;align-items:center;gap:8px;font-size:13px;color:#aeb9c6}
 #cine .skip kbd{border:1px solid #66727f;border-radius:4px;padding:1px 8px;color:#fff;font:700 12px system-ui}
+#cine .sub.new>div{animation:cineSub .32s ease both} @keyframes cineSub{from{opacity:0;transform:translateY(5px)}}
 body.cine #hud>*:not(#wpnPick){visibility:hidden!important} body.cine.cineMap #wpnPick{visibility:hidden} body.cine #cole{display:none}`;
 
 export const rings = (L, u) => { const p = new Path2D(); for (const r of L) { let a = 0, b = 0; for (let i = 0; i < r.length; i += 2) { a += r[i]; b += r[i + 1]; i ? p.lineTo(a / u, my(b / u)) : p.moveTo(a / u, my(b / u)); } p.closePath(); } return p; };
 
+// a camera that does not stop at every point of its way: a cubic through the points that never swings past them
+function glide(P, i, t, f) {
+  const h = j => P[j + 1][0] - P[j][0], m = j => (f(P[j + 1]) - f(P[j])) / h(j), v = j => { if (j <= 0 || j >= P.length - 1) return 0; const a = m(j - 1), b = m(j); return a * b <= 0 ? 0 : 2 * a * b / (a + b); };
+  const d = h(i), u = cl((t - P[i][0]) / d), u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * f(P[i]) + (u3 - 2 * u2 + u) * d * v(i) + (3 * u2 - 2 * u3) * f(P[i + 1]) + (u3 - u2) * d * v(i + 1);
+}
 export class Cine {
   constructor(game, story = SEOUL) {
     this.S = story; this.g = game; this.on = false; this.t = 0; this.aud = track('narration'); this.bgm = track('bgm_opening', true); this.lite = game.settings.quality === 'low';
@@ -80,11 +86,16 @@ export class Cine {
   stop(keepVoice) { if (!this.on) return; this.on = false; this.el.style.display = 'none'; document.body.classList.remove('cine', 'cineMap'); if (!keepVoice) this.aud.stop(); this.bgm.fade(keepVoice ? 3 : 0.4); }
   pause() { if (this.on) { this.aud.stop(); this.bgm.stop(); } }
   seek(t) { this.t = t; this.aud.stop(); }
+  // the recording is the clock. A sound card can stand still (unplugged headphones, a tired computer): then the picture goes on by itself, and the voice joins again at the right place
+  clock(A, dt, off = 0) {
+    const a = off + A.time(), runs = a > (this.la ?? -1) + 1e-4; this.la = a; if (a > this.t) { this.t = a; this.still = 0; return; }
+    if ((this.still = (this.still || 0) + dt) < 0.5) return; this.t += dt; if (runs && this.t - a > 0.4 && A.play(this.t - off)) this.still = 0;
+  }
   update(dt, inp) {
     if (!this.on) return; const A = this.aud;
-    if (A.playing()) this.t = Math.max(this.t, A.time());          // the recording is the clock
+    if (A.playing()) this.clock(A, dt);
     else if (A.loading() && this.wait < 8) this.wait += dt;         // slow network: hold the first picture
-    else if (!A.play(this.t)) this.t += dt;                         // no sound possible: the subtitles still run
+    else { A.play(this.t); this.t += dt; }                          // no sound possible: the subtitles still run. The clock moves in any case: a recording that ends before the next picture would start its last piece for ever
     if (inp && inp.skip && this.t > 0.3) this.t < T_GO ? this.seek(T_GO) : (this.t = T_JUMP);
     const t = this.t; if (t >= T_JUMP) { const d = this.done; this.stop(A.playing()); d && d(); return; }
     // the music: under the voice from the first word, gone for the second in which everything goes dead
@@ -100,8 +111,8 @@ export class Cine {
   draw(t) {
     const cv = this.cv, x = this.x, W0 = Math.min(this.lite ? 960 : 1280, innerWidth), W = W0 | 0, H = (W0 * innerHeight / innerWidth) | 0; if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const { CAM, OCC, ARROWS, PLACES } = this.S; cv.style.opacity = 1 - ramp(t, this.S.end, this.S.end + 0.75);
-    let i = 0; while (i < CAM.length - 2 && t > CAM[i + 1][0]) i++; const a = CAM[i], b = CAM[i + 1], k = ramp(t, a[0], b[0]), mix = (p, q) => p + (q - p) * k;
-    const lon = mix(a[1], b[1]), lat = mix(a[2], b[2]), span = Math.exp(mix(Math.log(a[3]), Math.log(b[3]))), cy = my(lat), S = H * Math.cos(lat * D) / span;   // pixels per degree of longitude
+    let i = 0; while (i < CAM.length - 2 && t > CAM[i + 1][0]) i++; const a = CAM[i], b = CAM[i + 1], k = ramp(t, a[0], b[0]), mix = (p, q) => p + (q - p) * k, G4 = this.S.smooth && a[0] >= this.S.smooth, at = f => G4 ? glide(CAM, i, t, f) : mix(f(a), f(b));
+    const lon = at(q => q[1]), lat = at(q => q[2]), span = Math.exp(at(q => Math.log(q[3]))), cy = my(lat), S = H * Math.cos(lat * D) / span;   // pixels per degree of longitude
     const px = (lo, la) => [W / 2 + (lo - lon) * S, H * 0.46 + (my(la) - cy) * S], U = W / 1280;
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = '#0a1017'; x.fillRect(0, 0, W, H);
     // the second everything went dead

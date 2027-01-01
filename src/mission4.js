@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { Mortars } from './mortar.js';
 import { nap, Mission3 } from './mission3.js';
-import { heightAt, groundAt, pointInPoly, underFloor } from './world.js';
+import { heightAt, groundAt, pointInPoly, underFloor, ro } from './world.js';
 import { SEOUL, roofSpots } from './world4.js';
 import { makeBattleAbrams, makeBattleT90, makeJeep } from './vehicles.js';
 import { WEAPONS } from './player.js';
 import { sfx } from './audio.js';
 import { addBuddy, squadHp, squadBar } from './miller.js';
+import { Drums } from './fun5.js';
 
 const V3 = (x, z, y) => new THREE.Vector3(x, y ?? heightAt(x, z), z);
 import { STATION, UNDER_PATH, underStation } from './station.js';
@@ -23,7 +24,7 @@ export class RouteGuide {
     this.N = 110; this.mesh = new THREE.InstancedMesh(geo, mat, this.N); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.count = 0;
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.N * 3), 3);
     scene.add(this.mesh); this.on = true; this.t = 0; this.pts = [];
-    addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat) { this.on = !this.on; this.mesh.visible = this.on; } });
+    addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && (!window.__game || window.__game.state === 'play')) { this.on = !this.on; this.mesh.visible = this.on; } });   /* not while you write your name in the lobby */
   }
   // polyline from the player along the route toward route index tri
   plan(p, tri) {
@@ -66,9 +67,9 @@ export class Mission4 extends Mission3 {
       const ri = Math.max(0, pri - 3 - ((Math.random() * (this.deep || 3)) | 0)); const [x0, z0] = RT[ri], [x1, z1] = RT[Math.max(0, ri - 1)]; const L = Math.hypot(x1 - x0, z1 - z0) || 1;
       const off = (Math.random() - 0.5) * (t < n ? 50 : 20); const x = x0 + (z1 - z0) / L * off, z = z0 - (x1 - x0) / L * off;
       if (this.insideBuilding(x, z)) continue;
-      const r = this.routeFrom(ri, 1, RT.length - 1, 18);
-      const e = this.unit('nk', x, z, Math.atan2(at.x - x, at.z - z), { name: '북한군 돌격병', route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.34, damage: 6, runSpeed: 4.6 }); e.hp = 70; e.wave = true;
-      g.enemies.push(e); g.scene.add(e.root); if (this.holding) { e.held = true; nap(e, g); } else { e.sleep = false; this.updateSleep(e, true); e.rise(1 + Math.random() * 1.6); } made++;
+      const yaw = Math.atan2(at.x - x, at.z - z), hold = this.holding, put = () => { const keep = this.ROUTE; this.ROUTE = RT; const r = this.routeFrom(ri, 1, RT.length - 1, 18); this.ROUTE = keep;
+      const e = this.unit('nk', x, z, yaw, { name: '북한군 돌격병', route: r, ri: 0, goal: r[0], alertAlways: true, accuracy: 0.34, damage: 6, runSpeed: 4.6 }); e.hp = 70; e.wave = true;
+      g.enemies.push(e); g.scene.add(e.root); if (hold) { e.held = true; nap(e, g); } else { e.sleep = false; this.updateSleep(e, true); e.rise(1 + Math.random() * 1.6); } }; if (hold) put(); else this.soon(put); made++;
     }
     return made;
   }
@@ -132,6 +133,19 @@ export class Mission4 extends Mission3 {
   insideBuilding(x, z) { // keep loot and spawns out of the extruded OSM buildings
     for (const b of SEOUL.buildings) { if (Math.abs(b.cx - x) > 40 || Math.abs(b.cz - z) > 40) continue; if (pointInPoly(b.P, x, z)) return true; } return false;
   }
+  // ---- red drums along the way: always at the same places, so everybody in a room sees the same ones ----
+  makeDrums(lines) {
+    this.supT = 0; if (this.fun) { this.fun.reset(); return; } let s = 4177; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296), P = []; R();
+    const near = (x, z, L, r) => L.some(q => Math.hypot(q[0] - x, q[1] - z) < r), solid = (x, z) => [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].some(([a, b]) => this.insideBuilding(x + a, z + b)), cars = [...NK_TANKS4, ...JEEPS4, ...ESCORT4];
+    for (const L of lines) { let acc = 30; for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], [bx, bz] = L[i], d = Math.hypot(bx - ax, bz - az) || 1; for (let u = 8; u < d; u += 16) { if ((acc += 16) < 74) continue; for (let t = 0; t < 7; t++) { const o = (R() < 0.5 ? -1 : 1) * (4.5 + R() * 5.5), x = ax + (bx - ax) * u / d - (bz - az) / d * o, z = az + (bz - az) * u / d + (bx - ax) / d * o, n = 1 + (R() * 3.5 | 0);
+      if (solid(x, z) || near(x, z, this.CPS, 11) || near(x, z, P, 16) || (this.g.map === 4 && (near(x, z, cars, 8) || Math.hypot(x + 195, z + 318) < 45 || (z < -2170 && z > -2345 && Math.abs(x + 430) < 70)))) continue; P.push([x, z, n]); acc = 0; break; } } } }
+    this.fun = new Drums(this.g, P, 170); this.fun.reset();
+  }
+  splash(pos, R, dInf, dVeh, src, dv) { super.splash(pos, R, dInf, dVeh, src, dv); if (this.fun && dInf > 90) this.fun.boomAt(pos, Math.min(4.5, R * 0.6), src === 'player' || src === 'playerTank'); }
+  // supplies fall ahead of you a few seconds after a checkpoint (alone only: in a room everybody would see his own crate)
+  unlockCp(i, silent = false) { const was = this.cpIndex; super.unlockCp(i, silent); if (this.cpIndex > was && !silent && i > 0 && i < this.CPS.length - 1 && !this.g.mp && this.g.map !== 5) this.supT = 6; }
+  nextStop() { return this.cpObjs && this.cpObjs[this.cpIndex + 1]; }
+  supplies(dt) { const g = this.g, p = g.player; if (!(this.supT > 0) || (this.supT -= dt) > 0) return; const c = this.nextStop(); this.supT = !c || (p.alive && !p.zip && !p.aboard && !p.inJet && !p.underground && !(g.intro && g.intro.active) && this.fun.supply(p.pos, c)) ? 0 : 2; }
   // one AR-INF per game, never at the same place: somewhere on the second half of the way, off the usual finds. In a room everybody finds it at the same place
   hideInf(from = 0.35) {
     const g = this.g, L = this.loot; if (!L || !L.length) return; let s = g.mp && g.mp.code ? [...String(g.mp.code)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) : (Math.random() * 4294967296) >>> 0; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); R();
@@ -185,7 +199,7 @@ export class Mission4 extends Mission3 {
     this.pickups = [];
     for (const [x, z] of this.loot) { let r = R() * tot, type = 'm4'; for (const [k, w] of table) { if ((r -= w) < 0) { type = k; break; } }
       if (type === 'ammo') this.pickups.push(this.makePickup({ kind: 'ammo', x, z })); else this.spawnDrop({ type, mag: WEAPONS[type].mag, reserve: type === 'rpg' ? 3 : WEAPONS[type].mag * 3 }, new THREE.Vector3(x, 0, z)); }
-    this.hideInf(); for (const [x, z] of [[-210, -312], [-182, -312]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
+    this.makeDrums([ROUTE4]); this.hideInf(); for (const [x, z] of [[-210, -312], [-182, -312]]) this.pickups.push(this.makePickup({ kind: 'ammo', x, z }));
     for (const l of STATION.loot) { if (l.kind) this.pickups.push(this.makePickup({ kind: l.kind, x: l.x, z: l.z, y: l.y })); else this.spawnDrop({ type: l.type, mag: WEAPONS[l.type].mag, reserve: l.type === 'rpg' ? 4 : WEAPONS[l.type].mag * 4, atY: l.y }, new THREE.Vector3(l.x, 0, l.z)); }
     this.pool = { nk: [], rok: [], us: [] }; this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.done = false; this.phase = 0;
     this.lastTxt = '';
@@ -207,13 +221,13 @@ export class Mission4 extends Mission3 {
     const zp = this.g.player.zip; if (zp) return { text: zp.k ? '집라인으로 세종대로까지 — 아래 적을 쏴라!' : '케이블로 남산타워까지 올라가는 중', at: null };
     const ride = this.rideNow(); if (ride) { const [x, z] = ride.pts[0]; return { text: ride === ZIPS4[1] ? '집라인을 타고 세종대로로 내려가라 (Z)' : '케이블을 타고 남산타워로 올라가라 (Z)', at: V3(x, z).setY(heightAt(x, z) + 5) }; }
     if (this.cpIndex === CP.station && underStation(p.x, p.y, p.z)) { const P = this.guide && this.guide.deep ? this.guide.pts : null; let q = null; if (P) for (const [x, z] of P) if (Math.hypot(x - p.x, z - p.z) > 9) { q = [x, z]; break; } return { text: '시청역 지하 요새를 뚫고 서울광장으로 나가라', at: q ? new THREE.Vector3(q[0], (underFloor(q[0], q[1]) ?? p.y) + 2, q[1]) : null }; }
-    return { text: this.cpIndex === CP.station ? '시청역 지하 요새를 뚫고 서울광장으로 나가라' : `${c.name.replace(/ *\(.*\)/, '')}(으)로 진격하라`, at: V3(c.x, c.z).setY(heightAt(c.x, c.z) + 4) };
+    return { text: this.cpIndex === CP.station ? '시청역 지하 요새를 뚫고 서울광장으로 나가라' : `${ro(c.name.replace(/ *\(.*\)/, ''))} 진격하라`, at: V3(c.x, c.z).setY(heightAt(c.x, c.z) + 4) };
   }
   marker() { if (this.g.intro && this.g.intro.active) return null; return this.objective4().at; }
   status(left, total, rok, nk) {
     const g = this.g; if (g.intro && g.intro.active) return; const o = this.objective4(); this.objText = o.text;
     const txt = `${o.text} · 남은 코어 ${left}/${total}`, step = `작전 목표 ${Math.min(this.CPS.length, this.cpIndex + 2)}/${this.CPS.length}`; const key = step + txt; if (key === this.lastTxt) return; this.lastTxt = key;
-    if (this.lastStep !== step) { this.lastStep = step; g.hud.objective(txt, 1, 1); } g.hud.el.objStep.textContent = step; g.hud.el.objText.textContent = txt; void rok; void nk;
+    if (this.lastStep !== step) { this.lastStep = step; g.hud.objective(txt, 1, 1); } g.hud.text(g.hud.el.objStep, step); g.hud.text(g.hud.el.objText, txt); void rok; void nk;
   }
   // route index of the front line: vehicles stop a little short of the next checkpoint the player hasn't reached
   frontRi() { const k = this.cpIndex + 1; return k < this.cpRi.length ? this.cpRi[k] : 0; }
@@ -221,7 +235,7 @@ export class Mission4 extends Mission3 {
   crewed(v, side) { if (side === undefined) this.lanes = (this.lanes || 0) + 1; const lane = side ?? [-4, 4, -1.5, 1.5, -6, 6][this.lanes % 6]; v.reach = 5; v.reroute = () => { v.path = this.routePath(Math.max(0, this.nearestRi(v.pos) - 1), lane); v.wp = 0; }; v.reroute(); }
   // multiplayer player: no AI here — soldiers and vehicles are puppets of the host's battle
   clientSetup() {
-    const g = this.g; for (const e of [...g.enemies, ...g.allies]) g.scene.remove(e.root); g.enemies.length = 0; g.allies.length = 0; this.pool = { nk: [], rok: [], us: [] };   // vehicles, guns and ammo boxes stay
+    const g = this.g; for (const e of [...g.enemies, ...g.allies]) g.scene.remove(e.root); this.lineup = []; this.keepMen(); g.enemies.length = 0; g.allies.length = 0; this.pool = { nk: [], rok: [], us: [] };   // vehicles, guns and ammo boxes stay
     for (const v of g.vehicles) this.wrapPuppetVehicle(v);
   }
   wrapPuppetVehicle(v) { if (v.pwrapped) return; v.pwrapped = true; const orig = v.damage.bind(v); const mp = this.g.mp; v.damage = (n, g, by) => { if (mp.applying) return orig(n, g, by); if (!v.dead && v.team === 'enemy') { mp.hitVehicle(v, n); v.flash = 0.1; } return false; }; }
@@ -241,7 +255,7 @@ export class Mission4 extends Mission3 {
     g.hud.banner(`재투입: ${c.name}`, '무기는 그대로 · 4초간 보호'); if (g.chunks) { g.chunks.update(p.pos.x, p.pos.z, true); g.chunks.dirty = true; }
   }
   update(dt) {
-    const mp = this.g.mp; if (this.g.intro && this.g.intro.active && this.guide) this.guide.mesh.count = 0;
+    const mp = this.g.mp; if (this.g.intro && this.g.intro.active && this.guide) this.guide.mesh.count = 0; if (this.fun && this.g.map !== 5) { this.fun.update(dt); this.supplies(dt); }
     if (mp && mp.isClient) { this.clientUpdate(dt); } else { super.update(dt); this.assaultUpdate(dt); for (const b of this.buddies || []) b.tick(dt, this.g); }
     if ((this.barT = (this.barT || 0) - dt) <= 0) { this.barT = 0.25; squadBar(this); }
     const g = this.g, p = g.player; if (this.done || (mp && mp.isHost) || (g.intro && g.intro.active)) { if (this.guide) this.guide.mesh.count = 0; return; }

@@ -27,8 +27,10 @@ export class HUD {
   }
   html(el, s) { if (el._h !== s) { el._h = s; el.innerHTML = s; } }   // touch the page only when something changed
   text(el, s) { s = String(s); if (el._t !== s) { el._t = s; el.textContent = s; } }
-  hitmarker(kill, head) { this.hmT = kill ? 0.35 : 0.15; this.el.hm.className = kill ? 'kill' : head ? 'head' : ''; }
+  hitmarker(kill, head) { this.hmT = kill ? 0.35 : 0.15; const c = kill ? 'kill' : head ? 'head' : ''; if (this.el.hm.className !== c) this.el.hm.className = c; }
   damageFrom(pos) { this.vig = Math.min(1, this.vig + 0.45); this.dmg.push({ pos: pos.clone(), t: 1.2 }); }
+  // a new round: nothing of the last one stays on the screen
+  fresh() { this.bannerT = this.toastT = 0; this.el.banner.classList.remove('show'); this.el.toast.classList.remove('show'); this.el.feed.innerHTML = ''; this.dmg.length = 0; this.vig = 0; this.ghost = 100; this.fpsSum = this.fpsCnt = 0; if (this.invOpen) this.toggleInv(); }
   kill(name, head, by = 'player', vehicle = false, killer = null) {
     const d = document.createElement('div'); d.className = 'feedItem' + (by === 'foe' ? ' lost' : '');
     const who = by === 'ally' ? '<b class="ally">아군 전차</b>' : by === 'squad' ? `<b class="ally">${cleanTxt(killer) || '아군'}</b>` : by === 'foe' ? `<b class="foe">${killer || '북한군'}</b>` : `<b class="me">${this.g.mission.br ? '나' : '특전사 (나)'}</b>`;
@@ -42,6 +44,7 @@ export class HUD {
     p.saveCur();
     const sig = p.cur + '|' + p.inv.map(w => w ? w.type + w.mag + '/' + w.reserve : '-').join(',') + this.invOpen;
     if (sig === this.invSig) return; this.invSig = sig;
+    /* a shot changes one number, not the whole bar */ const form = p.cur + '|' + p.inv.map(w => w ? w.type : '-').join(','); if (form === this.invForm && !this.invOpen) { p.inv.forEach((w, i) => { if (w) this.text(this.el.hotbar.children[i].lastChild, w.mag + '|' + w.reserve); }); return; } this.invForm = this.invOpen ? '' : form;
     this.el.hotbar.innerHTML = p.inv.map((w, i) => `<div class="hs${i === p.cur ? ' on' : ''}${w ? '' : ' empty'}"><em>${i + 1}</em>${w ? `<b>${WEAPONS[w.type].short}</b><small>${w.mag}|${w.reserve}</small>` : ''}</div>`).join('');
     if (this.invOpen) this.el.invGrid.innerHTML = p.inv.map((w, i) => {
       if (!w) return `<div class="ic empty"><em>${i + 1}</em><span>빈 칸</span></div>`;
@@ -50,87 +53,96 @@ export class HUD {
       return `<div class="ic${i === p.cur ? ' on' : ''}"><em>${i + 1}</em><b>${d.name}</b><span>${stat}</span><i>탄약 ${this.ammoText(w)}</i></div>`;
     }).join('');
   }
-  objective(text, n, total) { this.el.objText.textContent = text; this.el.objStep.textContent = `작전 목표 ${n}/${total}`; this.el.obj.classList.remove('flash'); void this.el.obj.offsetWidth; this.el.obj.classList.add('flash'); }
+  objective(text, n, total) { this.text(this.el.objText, text); this.text(this.el.objStep, `작전 목표 ${n}/${total}`); this.el.obj.classList.remove('flash'); void this.el.obj.offsetWidth; this.el.obj.classList.add('flash'); }
   banner(title, sub) { this.el.banner.innerHTML = `<b>${title}</b><span>${sub || ''}</span>`; this.el.banner.classList.add('show'); this.bannerT = 3.2; }
   toast(text) { this.el.toast.textContent = text; this.el.toast.classList.add('show'); this.toastT = 1.8; }
   vehicleHit() { this.el.boss.classList.remove('hit'); void this.el.boss.offsetWidth; this.el.boss.classList.add('hit'); }
+  // the page is only touched when a value really changed: every change makes the browser lay out and paint again
+  css(el, k, v) { const c = el._c || (el._c = {}); if (c[k] !== v) { c[k] = v; if (k[0] === '-') el.style.setProperty(k, v); else el.style[k] = v; } }
+  see(el, on) { this.css(el, 'display', on ? 'block' : 'none'); }
+  low(on) { if (this.magLow !== on) { this.magLow = on; this.el.mag.classList.toggle('low', on); } }
+  // ---- one step of the HUD. Every part runs in every situation (in the helicopter, next to a mortar, at a ladder …); it used to stop half way ----
   update(dt, realDt) {
-    const g = this.g;
-    if ((this.bannerT -= realDt) <= 0) this.el.banner.classList.remove('show');
-    if ((this.toastT -= realDt) <= 0) this.el.toast.classList.remove('show');
-    // objective marker projected on screen (clamped to the edges)
-    const mk = g.mission && g.state === 'play' ? g.mission.marker() : null;
+    const g = this.g, p = g.player, E = this.el;
+    if (this.bannerT > 0 && (this.bannerT -= realDt) <= 0) E.banner.classList.remove('show');
+    if (this.toastT > 0 && (this.toastT -= realDt) <= 0) E.toast.classList.remove('show');
+    this.fpsAcc += realDt; this.fpsN++; if (this.fpsAcc > 0.5) { const f = this.fpsN / this.fpsAcc; this.text(E.fps, Math.round(f) + ' FPS'); this.fpsAcc = 0; this.fpsN = 0; if (g.state === 'play' && g.elapsed > 3) { this.fpsSum = (this.fpsSum || 0) + f; this.fpsCnt = (this.fpsCnt || 0) + 1; } }
+    if (g.state === 'menu') return;
+    this.targets(g); this.health(p, dt); this.gun(p); this.renderInv(p);
+    const pick = this.pickText(p); this.see(E.pick, !!pick); if (pick) this.html(E.pick, pick);
+    this.text(E.gren, '× ' + p.grenades); this.aim(p, dt); this.danger(p, dt, realDt); this.compass(p);
+    const left = g.mission && g.mission.enemyLeft ? g.mission.enemyLeft() : g.enemies.filter(e => !e.dead).length + (g.mission ? g.vehicles.filter(v => v.team === 'enemy' && v.active && !v.dead).length : 0); this.text(E.left, left);
+    this.html(E.prompt, this.hint(p)); this.see(E.nade, !!g.grenadeDanger);
+  }
+  // the yellow marker, the bar of an enemy tank, the bar of a zone
+  targets(g) {
+    const E = this.el, p = g.player, mk = g.mission && g.state === 'play' ? g.mission.marker() : null;
     if (mk) {
-      const v = mk.clone().project(g.camera); const behind = v.z > 1; let x = v.x, y = v.y; if (behind) { x = -x; y = -1; }
-      const m = 0.9; const k = Math.max(Math.abs(x) / m, Math.abs(y) / m, 1); x /= k; y /= k;
-      this.el.marker.style.display = 'block'; this.el.marker.style.left = ((x + 1) / 2 * 100) + '%'; this.el.marker.style.top = ((1 - y) / 2 * 100) + '%';
-      this.text(this.el.markerDist, Math.round(mk.distanceTo(g.player.pos)) + 'm');
-    } else this.el.marker.style.display = 'none';
-    // boss bar (enemy vehicle that is the current target)
-    const boss = g.mission && g.mission.boss();
-    if (boss) { this.el.boss.style.display = 'block'; this.text(this.el.bossName, boss.name); this.el.bossFill.style.width = Math.max(0, boss.hp / (boss.maxHp || 100) * 100) + '%'; } else this.el.boss.style.display = 'none';
-    // capture bar
-    const mi = g.mission; if (mi && (mi.capActive ? mi.capActive() : mi.phase === 3 && (mi.inZone || mi.capture > 0))) { this.el.cap.style.display = 'block'; this.el.capFill.style.width = (mi.capture * 100) + '%';
-      this.text(this.el.capText, mi.contested ? '적이 구역 안에 있다!' : mi.inZone ? (mi.capLabel || '147고지') + ' 점령 중…' : '점령 구역으로 돌아가라'); } else this.el.cap.style.display = 'none';
-    const tank = mi && mi.tank; this.el.tankWarn.style.display = (mi && mi.tankAiming ? mi.tankAiming() : tank && tank.active && !tank.dead && tank.aiming) ? 'block' : 'none';
-    const p = this.g.player;
-    // health (with "ghost" bar that drains slowly, like Apex)
-    const hp = Math.max(0, p.hp); this.ghost = Math.max(hp, this.ghost - dt * 40);
-    this.el.hp.style.width = hp + '%'; this.el.hpGhost.style.width = this.ghost + '%'; this.text(this.el.hpNum, Math.ceil(hp));
-    this.el.hp.classList.toggle('low', hp < 35);
-    const tv = p.inVehicle, jt = p.inJet;
-    if (jt && jt.isHeli) { this.text(this.el.wpn, '헬기 · 기관총 ' + jt.ammo + ' · 로켓 ' + jt.nBomb); this.text(this.el.mag, Math.round(jt.speed * 3.6)); this.text(this.el.res, `km/h · 고도 ${Math.max(0, Math.round(jt.alt()))}m · 기체 ${Math.max(0, Math.round(jt.hp / jt.maxHp * 100))}%`); this.el.mag.classList.toggle('low', jt.hp < jt.maxHp * 0.35);
-      this.renderInv(p); this.el.pick.style.display = 'block'; const lowA = jt.alt() < 3 && jt.speed < 7 && jt.helpT < 5; this.html(this.el.pick, lowA ? '<kbd>Z</kbd> 하차 · <kbd>Space</kbd> 상승' : '<kbd>Space</kbd> 상승 · <kbd>C</kbd> 하강 · <kbd>G</kbd> 로켓 · <kbd>V</kbd> 시점'); if (!lowA && jt.helpT < 0) this.el.pick.style.display = 'none'; this.el.cross.style.opacity = 1; this.el.cross.style.setProperty('--s', '10px'); this.hmT -= dt; this.el.hm.style.opacity = this.hmT > 0 ? 1 : 0; const lf = g.mission && g.mission.enemyLeft ? g.mission.enemyLeft() : g.enemies.filter(e => !e.dead).length; this.text(this.el.left, lf); let dg = (-p.yaw * 180 / Math.PI) % 360; if (dg < 0) dg += 360; this.el.comp.style.transform = `translateX(${-(360 + dg) * 4}px)`; this.text(this.el.compNum, Math.round(dg) + '°'); return; }
-    if (jt) { const alt = Math.max(0, Math.round(jt.pos.y - heightAt(jt.pos.x, jt.pos.z) - 1.75)); this.text(this.el.wpn, 'KF-16' + (jt.padName ? ' · 조종기' : '') + (jt.speed < 52 && !jt.onGround ? ' · 실속!' : ''));
-      this.text(this.el.mag, Math.round(jt.speed * 3.6)); this.text(this.el.res, `km/h · 고도 ${alt}m · 스로틀 ${Math.round(jt.thr * 100)}% · 기관포 ${jt.ammo} · 폭탄 ${jt.nBomb}/4`); this.el.mag.classList.toggle('low', !jt.onGround && jt.speed < 60);
-      this.renderInv(p); this.el.pick.style.display = 'block'; this.html(this.el.pick, jt.onGround ? '<kbd>Z</kbd> 하차 (정지 시) · <kbd>V</kbd> 시점' : '<kbd>Space</kbd> 폭탄 · <kbd>Z</kbd> 비상탈출 · <kbd>V</kbd> 시점'); return; }
-    if (tv && tv.gun === 'mg') { this.text(this.el.wpn, '험비 기관총' + (tv.overheat ? ' · 과열!' : '')); this.text(this.el.mag, Math.round(Math.abs(tv.vel) * 3.6) + ''); this.text(this.el.res, 'km/h · 열 ' + Math.round(tv.heat) + '% · 차체 ' + Math.max(0, Math.round(tv.hp / tv.maxHp * 100)) + '%'); this.el.mag.classList.toggle('low', tv.overheat || tv.hp < tv.maxHp * 0.3); }
-    else if (tv) { this.text(this.el.wpn, '120mm 전차포'); this.text(this.el.mag, p.tankCd > 0 ? p.tankCd.toFixed(1) : '발사'); this.text(this.el.res, '장갑 ' + Math.max(0, Math.round(tv.hp / tv.maxHp * 100)) + '%'); this.el.mag.classList.toggle('low', p.tankCd > 0); }
-    else if (p.weapon === 'rpg') { this.text(this.el.wpn, 'RPG-7'); this.text(this.el.mag, p.rpgLoaded); this.text(this.el.res, p.rpgAmmo); this.el.mag.classList.toggle('low', !p.rpgLoaded); }
-    else if (p.weapon === 'none') { this.text(this.el.wpn, '맨손'); this.text(this.el.mag, '-'); this.text(this.el.res, ''); }
-    else { this.text(this.el.wpn, p.wdef.name); this.text(this.el.mag, p.mag); this.text(this.el.res, p.reserve); this.el.mag.classList.toggle('low', p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25))); }
-    this.renderInv(p);
-    const nd = p.nearDrop; this.el.pick.style.display = (nd || p.nearUse || p.nearTank || p.nearJet || p.nearZip || p.nearRide || p.nearMortar || tv) && p.alive ? 'block' : 'none';
-    if (!tv && !nd && p.nearMortar) { this.html(this.el.pick, this.g.mission.mortars.text(p.nearMortar)); return; }
-    if (!tv && !nd && p.nearRide) { this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearRide.text}`); return; }
-    if (!tv && p.nearUse) { this.html(this.el.pick, `<kbd>${p.nearUse.door && !document.body.classList.contains('touch') ? 'E' : 'Z'}</kbd> ${p.nearUse.text}`); return; } if (!tv && !nd && p.nearZip) { this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearZip.name} 타기 → ${p.nearZip.to}`); return; }
-    if (!tv && p.nearJet && (p.nearJet.isHeli || !nd)) { this.html(this.el.pick, p.nearJet.isHeli ? '<kbd>Z</kbd> 헬기 직접 조종하기' : '<kbd>Z</kbd> KF-16 전투기 탑승'); return; }
-    if (tv) this.html(this.el.pick, tv.gun === 'mg' ? '<kbd>Z</kbd> 하차 · <kbd>우클릭</kbd> 확대' : '<kbd>Z</kbd> 하차 · <kbd>우클릭</kbd> 조준경');
-    else if (!nd && p.nearTank) this.html(this.el.pick, `<kbd>Z</kbd> ${p.nearTank.name} 탑승 <small>(장갑 ${Math.round(p.nearTank.hp / p.nearTank.maxHp * 100)}%)</small>`);
-    else if (nd) this.html(this.el.pick, `<kbd>Z</kbd> ${WEAPONS[nd.type].name} 줍기 <small>(${nd.mag} | ${nd.reserve})</small>${p.inv.some(w => !w) ? '' : ' — <b>인벤토리 가득</b>'}`);
-    this.text(this.el.gren, '× ' + p.grenades);
-    // crosshair spread
+      const v = (this.v0 || (this.v0 = mk.clone())).copy(mk).project(g.camera), behind = v.z > 1; let x = v.x, y = v.y; if (behind) { x = -x; y = -1; }
+      const k = Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.9, 1); x /= k; y /= k;
+      this.see(E.marker, true); this.css(E.marker, 'transform', `translate3d(${Math.round((x + 1) * innerWidth) / 2}px,${Math.round((1 - y) * innerHeight) / 2}px,0) translate(-50%,-50%)`);
+      this.text(E.markerDist, Math.round(mk.distanceTo(p.pos)) + 'm');
+    } else this.see(E.marker, false);
+    const boss = g.mission && g.mission.boss(); this.see(E.boss, !!boss);
+    if (boss) { this.text(E.bossName, boss.name); this.css(E.bossFill, 'width', Math.round(Math.max(0, boss.hp / (boss.maxHp || 100) * 100)) + '%'); }
+    const mi = g.mission, cap = !!(mi && (mi.capActive ? mi.capActive() : mi.phase === 3 && (mi.inZone || mi.capture > 0))); this.see(E.cap, cap);
+    if (cap) { this.css(E.capFill, 'width', (mi.capture * 100).toFixed(1) + '%'); this.text(E.capText, mi.contested ? '적이 구역 안에 있다!' : mi.inZone ? (mi.capLabel || '147고지') + ' 점령 중…' : '점령 구역으로 돌아가라'); }
+    const tank = mi && mi.tank; this.see(E.tankWarn, !!(mi && mi.tankAiming ? mi.tankAiming() : tank && tank.active && !tank.dead && tank.aiming));
+  }
+  // health, with a "ghost" bar that drains slowly
+  health(p, dt) {
+    const E = this.el, hp = Math.max(0, p.hp); this.ghost = Math.max(hp, this.ghost - dt * 40); this.css(E.hp, 'width', hp.toFixed(1) + '%'); this.css(E.hpGhost, 'width', this.ghost.toFixed(1) + '%'); this.text(E.hpNum, Math.ceil(hp));
+    if (this.hpLow !== hp < 35) { this.hpLow = hp < 35; E.hp.classList.toggle('low', this.hpLow); }
+  }
+  // what you hold or drive, bottom right
+  gun(p) {
+    const E = this.el, tv = p.inVehicle, jt = p.inJet, pct = v => Math.max(0, Math.round(v.hp / v.maxHp * 100)), set = (a, b, c, low) => { this.text(E.wpn, a); this.text(E.mag, b); this.text(E.res, c); this.low(!!low); };
+    if (jt && jt.isHeli) set('헬기 · 기관총 ' + jt.ammo + ' · 로켓 ' + jt.nBomb, Math.round(jt.speed * 3.6), `km/h · 고도 ${Math.max(0, Math.round(jt.alt()))}m · 기체 ${pct(jt)}%`, jt.hp < jt.maxHp * 0.35);
+    else if (jt) set('KF-16' + (jt.padName ? ' · 조종기' : '') + (jt.speed < 52 && !jt.onGround ? ' · 실속!' : ''), Math.round(jt.speed * 3.6), `km/h · 고도 ${Math.max(0, Math.round(jt.pos.y - heightAt(jt.pos.x, jt.pos.z) - 1.75))}m · 스로틀 ${Math.round(jt.thr * 100)}% · 기관포 ${jt.ammo} · 폭탄 ${jt.nBomb}/4`, !jt.onGround && jt.speed < 60);
+    else if (tv && tv.gun === 'mg') set('험비 기관총' + (tv.overheat ? ' · 과열!' : ''), Math.round(Math.abs(tv.vel) * 3.6), 'km/h · 열 ' + Math.round(tv.heat) + '% · 차체 ' + pct(tv) + '%', tv.overheat || tv.hp < tv.maxHp * 0.3);
+    else if (tv) set('120mm 전차포', p.tankCd > 0 ? p.tankCd.toFixed(1) : '발사', '장갑 ' + pct(tv) + '%', p.tankCd > 0);
+    else if (p.weapon === 'rpg') set('RPG-7', p.rpgLoaded, p.rpgAmmo, !p.rpgLoaded);
+    else if (p.weapon === 'none') set('맨손', '-', '', false);
+    else set(p.wdef.name, p.mag, p.reserve, p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25)));
+  }
+  // what the Z key would do here ('' = nothing)
+  pickText(p) {
+    if (!p.alive) return ''; const tv = p.inVehicle, jt = p.inJet, nd = p.nearDrop, g = this.g;
+    if (jt && jt.isHeli) { const low = jt.alt() < 3 && jt.speed < 7 && jt.helpT < 5; return low ? '<kbd>Z</kbd> 하차 · <kbd>Space</kbd> 상승' : jt.helpT < 0 ? '' : '<kbd>Space</kbd> 상승 · <kbd>C</kbd> 하강 · <kbd>G</kbd> 로켓 · <kbd>V</kbd> 시점'; }
+    if (jt) return jt.onGround ? '<kbd>Z</kbd> 하차 (정지 시) · <kbd>V</kbd> 시점' : '<kbd>Space</kbd> 폭탄 · <kbd>Z</kbd> 비상탈출 · <kbd>V</kbd> 시점';
+    if (tv) return tv.gun === 'mg' ? '<kbd>Z</kbd> 하차 · <kbd>우클릭</kbd> 확대' : '<kbd>Z</kbd> 하차 · <kbd>우클릭</kbd> 조준경';
+    if (!nd && p.nearMortar) return g.mission.mortars.text(p.nearMortar);
+    if (!nd && p.nearRide) return `<kbd>Z</kbd> ${p.nearRide.text}`;
+    if (p.nearUse) return `<kbd>${p.nearUse.door && !document.body.classList.contains('touch') ? 'E' : 'Z'}</kbd> ${p.nearUse.text}`;
+    if (!nd && p.nearZip) return `<kbd>Z</kbd> ${p.nearZip.name} 타기 → ${p.nearZip.to}`;
+    if (p.nearJet && (p.nearJet.isHeli || !nd)) return p.nearJet.isHeli ? '<kbd>Z</kbd> 헬기 직접 조종하기' : '<kbd>Z</kbd> KF-16 전투기 탑승';
+    if (nd) { const have = p.inv.some(w => w && w.type === nd.type); return `<kbd>Z</kbd> ${WEAPONS[nd.type].name} ${have ? '탄약 챙기기' : '줍기'} <small>(${nd.mag} | ${nd.reserve})</small>${have || p.inv.some(w => !w) ? '' : ' — <b>인벤토리 가득</b>'}`; }
+    if (p.nearTank) return `<kbd>Z</kbd> ${p.nearTank.name} 탑승 <small>(장갑 ${Math.round(p.nearTank.hp / p.nearTank.maxHp * 100)}%)</small>`;
+    return '';
+  }
+  // crosshair, red dot, scope, hit marker
+  aim(p, dt) {
+    const E = this.el, tv = p.inVehicle, jt = p.inJet, foot = !tv && !jt, D = this.dot || (this.dot = document.getElementById('reddot')), S = this.scope || (this.scope = document.getElementById('scope'));
     const spread = (p.ads ? 0 : 1) * (14 + p.spreadK * 18 + (p.speed2d > 1 ? 10 : 0) + (p.airborne ? 16 : 0)) * (p.crouch ? 0.75 : 1);
-    this.el.cross.style.setProperty('--s', spread + 'px'); document.getElementById('reddot').style.opacity = p.adsK > 0.85 && p.alive && p.weapon === 'm4' ? 1 : 0; document.getElementById('scope').style.display = p.adsK > 0.85 && p.alive && p.wdef.scope ? 'block' : 'none'; this.el.cross.style.opacity = tv ? 1 : p.ads || !p.alive || p.sprint ? 0 : 1; if (tv) this.el.cross.style.setProperty('--s', '8px');
-    // hitmarker
-    this.hmT -= dt; this.el.hm.style.opacity = this.hmT > 0 ? 1 : 0;
-    // vignette
-    this.vig = Math.max(0, this.vig - dt * 0.8); const hurtK = p.alive && hp < 40 && g.state === 'play' ? 1 - hp / 40 : 0, low = hurtK ? 0.5 + hurtK * 0.4 + 0.1 * Math.sin(performance.now() / 170) : 0;
-    this.el.vig.style.opacity = Math.max(this.vig, low);
-    // badly hurt: red screen, heartbeat, order to take cover
+    this.css(E.cross, '--s', (jt ? 10 : tv ? 8 : Math.round(spread)) + 'px'); this.css(E.cross, 'opacity', !foot ? 1 : p.ads || !p.alive || p.sprint ? 0 : 1);
+    this.css(D, 'opacity', foot && p.adsK > 0.85 && p.alive && p.weapon === 'm4' ? 1 : 0); this.see(S, !!(foot && p.adsK > 0.85 && p.alive && p.wdef && p.wdef.scope));
+    this.hmT -= dt; this.css(E.hm, 'opacity', this.hmT > 0 ? 1 : 0);
+  }
+  // red edges, heartbeat, the order to take cover, and where the shots come from
+  danger(p, dt, realDt) {
+    const g = this.g, E = this.el, hp = Math.max(0, p.hp), hurtK = p.alive && hp < 40 && g.state === 'play' ? 1 - hp / 40 : 0, low = hurtK ? 0.5 + hurtK * 0.4 + 0.1 * Math.sin(performance.now() / 170) : 0;
+    this.vig = Math.max(0, this.vig - dt * 0.8); this.css(E.vig, 'opacity', Math.max(this.vig, low).toFixed(2));
     if (hurtK) { if ((this.beatT = (this.beatT || 0) - realDt) <= 0) { this.beatT = 1.05 - hurtK * 0.4; sfx.heart(); } } else this.beatT = 0;
-    if (!this.coverEl) this.coverEl = $('coverWarn'); const cw = hurtK > 0 && !tv; if (cw !== this.cwOn) { this.cwOn = cw; this.coverEl.classList.toggle('on', cw); }
-    // damage direction indicators
-    this.dmg = this.dmg.filter(d => (d.t -= dt) > 0); if (this.dmg.length || this.el.dmgWrap.firstChild) this.el.dmgWrap.innerHTML = '';
-    for (const d of this.dmg) {
-      const ang = Math.atan2(d.pos.x - p.pos.x, d.pos.z - p.pos.z); // world bearing
-      const rel = -(ang - Math.atan2(-Math.sin(p.yaw), -Math.cos(p.yaw)));
-      const e = document.createElement('div'); e.className = 'dmgArc'; e.style.transform = `rotate(${rel}rad)`; e.style.opacity = Math.min(1, d.t);
-      this.el.dmgWrap.appendChild(e);
-    }
-    // compass: yaw 0 looks at -Z = north
-    let deg = (-p.yaw * 180 / Math.PI) % 360; if (deg < 0) deg += 360;
-    this.el.comp.style.transform = `translateX(${-(360 + deg) * 4}px)`; this.text(this.el.compNum, Math.round(deg) + '°');
-    const left = g.mission && g.mission.enemyLeft ? g.mission.enemyLeft() : this.g.enemies.filter(e => !e.dead).length + (g.mission ? g.vehicles.filter(v => v.team === 'enemy' && v.active && !v.dead).length : 0); this.text(this.el.left, left);
-    // prompts
-    let pr = '';
-    if (tv) pr = tv.gun !== 'mg' && p.tankCd > 0 ? '주포 장전 중…' : '';
-    else if (p.weapon === 'rpg') { if (p.rpgReload > 0) pr = 'RPG 장전 중…'; else if (!p.rpgLoaded && !p.rpgAmmo) pr = '로켓 없음 — 탄약 상자를 찾아라'; }
-    else if (p.reloading > 0) pr = '재장전 중…'; else if (p.mag === 0 && p.reserve === 0) pr = '탄약 없음'; else if (p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25))) pr = '<kbd>R</kbd> 재장전';
-    this.html(this.el.prompt, pr);
-    this.el.nade.style.display = this.g.grenadeDanger ? 'block' : 'none';
-    // fps
-    this.fpsAcc += realDt; this.fpsN++;
-    if (this.fpsAcc > 0.5) { this.el.fps.textContent = Math.round(this.fpsN / this.fpsAcc) + ' FPS'; this.fpsAcc = 0; this.fpsN = 0; }
+    if (!this.coverEl) this.coverEl = $('coverWarn'); const cw = hurtK > 0 && !p.inVehicle && !p.inJet && !(this.bannerT > 0); if (cw !== this.cwOn) { this.cwOn = cw; this.coverEl.classList.toggle('on', cw); }   // never on top of a banner
+    const A = this.arcs || (this.arcs = [0, 1, 2, 3, 4].map(() => { const e = document.createElement('div'); e.className = 'dmgArc'; e.style.opacity = 0; E.dmgWrap.appendChild(e); return e; }));
+    this.dmg = this.dmg.filter(d => (d.t -= dt) > 0); if (this.dmg.length > A.length) this.dmg.splice(0, this.dmg.length - A.length);
+    for (let i = 0; i < A.length; i++) { const d = this.dmg[i]; if (!d) { this.css(A[i], 'opacity', 0); continue; } const rel = -(Math.atan2(d.pos.x - p.pos.x, d.pos.z - p.pos.z) - Math.atan2(-Math.sin(p.yaw), -Math.cos(p.yaw))); this.css(A[i], 'transform', `rotate(${rel.toFixed(2)}rad)`); this.css(A[i], 'opacity', Math.min(1, d.t).toFixed(2)); }
+  }
+  // yaw 0 looks at -Z = north
+  compass(p) { let deg = (-p.yaw * 180 / Math.PI) % 360; if (deg < 0) deg += 360; this.css(this.el.comp, 'transform', `translate3d(${-Math.round((360 + deg) * 8) / 2}px,0,0)`); this.text(this.el.compNum, Math.round(deg) % 360 + '°'); }
+  hint(p) {
+    const tv = p.inVehicle; if (p.inJet || !p.alive) return ''; if (tv) return tv.gun !== 'mg' && p.tankCd > 0 ? '주포 장전 중…' : '';
+    if (p.weapon === 'rpg') return p.rpgReload > 0 ? 'RPG 장전 중…' : !p.rpgLoaded && !p.rpgAmmo ? '로켓 없음 — 탄약 상자를 찾아라' : '';
+    return p.weapon === 'none' ? '' : p.reloading > 0 ? '재장전 중…' : p.mag === 0 && p.reserve === 0 ? '탄약 없음 — 다른 무기로 바꿔라 (Q)' : p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25)) && p.reserve > 0 ? '<kbd>R</kbd> 재장전' : '';
   }
 }

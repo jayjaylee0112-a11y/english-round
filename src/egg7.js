@@ -35,7 +35,7 @@ export class Egg7 {
     if (this.stage === 'up' && this.t > this.act.stand.getClip().duration + 0.2) { this.stage = 'draw'; this.t = 0; g.hud.banner('미군 SWAT', '"Training is over. Let’s dance!" · 훈련 끝! 춤추자!'); sfx.click(); }
     if (this.stage === 'draw') { // the arm goes up, the pistol points at the ceiling, never at anybody
       const k = Math.min(1, this.t / 0.7), up = V(0, 1, 0).applyAxisAngle(V(1, 0, 0), 0.12); this.aim('RightArm', 'RightForeArm', up, k); this.aim('RightForeArm', 'RightHand', up, k); this.hold();
-      if (this.t > 1.2 && !this.shot) { this.shot = true; const m = this.bone('RightHand').getWorldPosition(V()).add(V(0, 0.3, 0)); sfx.pistol(); g.fx.muzzle(m, 1); this.confetti(m); } if (this.t > 2) { this.shot = false; this.stage = 'dance'; this.t = 0; this.gun.visible = false; this.play('dance'); } }
+      if (this.t > 1.2 && !this.shot) { this.shot = true; const m = this.bone('RightHand').getWorldPosition(V()).add(V(0, 0.3, 0)); sfx.pistol(); g.fx.muzzle(m, 1); this.confetti(m); } if (this.t > 2) { this.shot = false; this.stage = 'dance'; this.t = 0; g.feats.give('secret'); this.gun.visible = false; this.play('dance'); } }
     if (this.stage === 'dance' && this.t > 10.1) { this.confetti(this.man.position.clone().add(V(0, 1.2, 0))); this.man.visible = false; this.stage = 'gone'; this.t = 0; g.hud.toast('사라졌다…! 옥상 비상문 앞에 가 보자'); sfx.objective(); }
     if (this.stage === 'gone' && this.t > 1.5) { this.stage = 'roof'; this.put(h.front, V(h.front.x + Math.sin(h.yaw) * 5, 0, h.front.z + Math.cos(h.yaw) * 5)); this.play('dance', 0); }
   }

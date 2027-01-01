@@ -27,7 +27,8 @@ export class Mission2 extends Mission {
     const g = this.g; const tpl = side === 'nk' ? g.tplNk : side === 'us' ? g.tplUs : HEROES.includes(side) ? heroTemplate(g, side) : g.tplAlly;
     const team = side === 'nk' ? 'enemy' : 'ally';
     const ecfg = { team, accuracy: 0.8, damage: 8, runSpeed: 4.2, coverTime: 1.3 + Math.random() * 1.6, ...cfg };
-    const pool = this.pool && this.pool[side]; const reused = pool && pool.length > 0;
+    /* making a soldier takes 2 to 4 ms: take one who was removed, or one of the reserve made on the loading screen */
+    const pool = [this.pool && this.pool[side], g.reserve && g.reserve[side]].find(l => l && l.length), reused = !!pool;
     const e = reused ? pool.pop().reuse(V3(x, z, cfg.y), yaw, ecfg) : new Enemy(tpl, g.assets.clips, g, V3(x, z, cfg.y), yaw, ecfg);
     e.name = cfg.name || (team === 'enemy' ? '북한군 소총수' : '아군'); e.zone = cfg.zone || null; e.side = side; e.netId = (this.netSeq = ((this.netSeq || 0) + 1) & 0x7fff); e.puppet = false; e.ptgt = null;
     if (!g.q.shadows && !reused) { const b = new THREE.Mesh(g.blobGeo, g.blobMat); b.name = 'BLOB'; b.rotation.x = -Math.PI / 2; b.position.y = 0.02; e.root.add(b); }
@@ -119,11 +120,11 @@ export class Mission2 extends Mission {
       while (this.wavesOut < 3 && (this.phaseT > due[this.wavesOut] || this.nkTanks.every(t => t.dead))) { this.activateZone('w' + this.wavesOut); this.wavesOut++; if (this.wavesOut > 1) g.hud.toast('북한군 보병 돌격!'); }
       const tanksLeft = this.nkTanks.filter(t => !t.dead).length, infLeft = this.waves.flat().filter(e => !e.dead).length;
       const txt = `적 전차 ${tanksLeft}/10 · 돌격 보병 ${infLeft}`;
-      if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; }
+      if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.text(g.hud.el.objText, this.objText + '  (' + txt + ')'); }
       if (tanksLeft === 0 && this.wavesOut === 3 && infLeft === 0) this.nextPhase();
     } else if (this.phase === 1) {
       const left = g.enemies.filter(e => e.zone === 'n1' && !e.dead).length;
-      const txt = `남은 적 ${left}`; if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.el.objText.textContent = this.objText + '  (' + txt + ')'; }
+      const txt = `남은 적 ${left}`; if (txt !== this.lastTxt) { this.lastTxt = txt; g.hud.text(g.hud.el.objText, this.objText + '  (' + txt + ')'); }
       if (left === 0 && this.waves.flat().every(e => e.dead)) this.nextPhase();
     } else if (this.phase === 2) {
       const C = SUMMIT, top = heightAt(C.x, C.z);

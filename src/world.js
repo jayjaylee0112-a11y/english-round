@@ -447,6 +447,8 @@ export function insideSolid(colliders, x, z, y0, y1) {
     for (const q of b.parts || [b]) { if (x < q.min.x || x > q.max.x || z < q.min.z || z > q.max.z || y1 < q.min.y || y0 > q.max.y - 0.35) continue; if (!q.poly || pointInPoly(q.poly, x, z)) return true; } }
   return false;
 }
+// '용산' -> '용산으로', '세종대로' -> '세종대로로': the ending that fits the last sound of a name
+export const ro = s => { s = String(s).trim(); const c = s.replace(/[^가-힣A-Za-z0-9]+$/, '').slice(-1), k = c.charCodeAt(0), f = k >= 0xac00 && k <= 0xd7a3 ? (k - 0xac00) % 28 : '036mn'.includes(c.toLowerCase()) ? 1 : 0; return s + (f && f !== 8 ? '으로' : '로'); };
 export function coverSpots(colliders) {
   const spots = [];
   const inside = (x, y, z) => colliders.some(b => x > b.min.x - 0.25 && x < b.max.x + 0.25 && z > b.min.z - 0.25 && z < b.max.z + 0.25 && y + 1 > b.min.y && y < b.max.y);

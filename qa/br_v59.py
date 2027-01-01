@@ -1,0 +1,48 @@
+# survival map, version 59: flat complex with garden hills, lifts and open storeys, landing on roofs, the way into the secret room, lutein, bots high up, the last player in a room.  python qa/run.py qa/br_v59.py PORT high | bots | room
+import sys; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__))); from lib import *
+BAD=[]
+def ok(n,c,*a): print('  ok ' if c else ' BAD ',n,*a); c or BAD.append(n)
+PRE='''()=>{const g=__game;window.pip=(P,x,z)=>{let c=false;for(let i=0,j=P.length-2;i<P.length;j=i,i+=2)if((P[i+1]>z)!==(P[j+1]>z)&&x<(P[j]-P[i])*(z-P[i+1])/(P[j+1]-P[i+1])+P[i])c=!c;return c};
+ window.inBox=()=>{const p=g.player;return g.waste.wallsAt(p.pos).some(q=>q.min.y<p.y+1.5&&q.max.y>p.y+.4&&p.pos.x>q.min.x&&p.pos.x<q.max.x&&p.pos.z>q.min.z&&p.pos.z<q.max.z&&(!q.poly||pip(q.poly,p.pos.x,p.pos.z)))};
+ window.go=(x,y,z,yaw=0)=>{const p=g.player;p.hp=100;p.alive=true;p.climb=p.zip=null;p.protectT=1e9;p.pos.set(x,y,z);p.y=y;p.vy=0;p.vel.set(0,0,0);p.yaw=yaw;p.pitch=0;p.airborne=false;g.mission.refresh(true);__test.step(2)}}'''
+DOWN='()=>{const g=__game;__test.start();__test.step(20);__test.step(1,{skip:true});for(let i=0;i<120&&g.intro.active;i++)__test.step(30)}'
+with sync_playwright() as p:
+    port=int(sys.argv[1]); mode=sys.argv[2]
+    if mode=='high':
+        b,pg=boot(p,port,'&map=7','dev',(480,270)); J=pg.evaluate; J(DOWN); J(PRE); J("()=>{const g=__game;for(const e of [...g.enemies])g.scene.remove(e.root);g.enemies.length=0;g.mission.checkWin=()=>{};g.mission.zt=-9e5}")
+        r=J('''()=>{const g=__game,p=g.player,W=g.waste,o=[];let n=0,s=0;for(const L of W.lifts){n++;for(let i=0;i<L.stops.length;i++){const a=L.stops[i],c=L.stops[(i+1)%L.stops.length];s++;go(a.x,a.y,a.z,a.yaw);__test.step(3);const t=p.nearUse&&p.nearUse.text||'',st=inBox(),dy=p.y-a.y;const u=M_()&&p.nearUse;if(u)u.act();g.elapsed+=2;o.push([L.name,a.name,t,st,+dy.toFixed(2),[c.x,c.y,c.z]])}}function M_(){return true}return [n,s,o.filter(q=>!/엘리베이터/.test(q[2])||q[3]||Math.abs(q[4])>.1).map(q=>q.slice(0,5))]}'''); ok('every lift stop is free and asks',r[0]>10 and not r[2],r)
+        r=J('''async()=>{const g=__game,p=g.player,L=g.waste.lifts.find(l=>l.name==='809'),o=[];go(L.stops[0].x,L.stops[0].y,L.stops[0].z);for(let i=0;i<L.stops.length;i++){__test.step(2);o.push([L.stops[i].name,+(p.y-L.stops[i].y).toFixed(2)]);__test.step(1,{interact:true});await new Promise(r=>setTimeout(r,450));__test.step(45)}o.push(+(p.y-L.stops[0].y).toFixed(2));return o}'''); ok('809: ground, storeys, secret floor, roof, ground again',all(abs(q[1])<.1 for q in r[:-1]) and abs(r[-1])<.1,r)
+        r=J('''async()=>{const g=__game,p=g.player,h=g.waste.home,s=Math.sin(h.yaw),c=Math.cos(h.yaw);go(h.roofDoor.x+s*3.4,h.top,h.roofDoor.z+c*3.4,h.yaw);__test.step(4);for(let i=0;i<40&&Math.abs(p.y-h.inDoor.y)>.2;i++){__test.step(4,{mz:1});await new Promise(r=>setTimeout(r,20))}return [p.y-h.inDoor.y,p.y]}'''); ok('walks through the open door on the roof',abs(r[0])<.2,r)
+        r=J('''()=>{const g=__game,p=g.player,h=g.waste.home,L=g.waste.lifts.find(l=>l.name==='809'),s=L.stops.find(q=>/비밀/.test(q.name)),Y=h.yaw,U=[Math.cos(Y),-Math.sin(Y)],W=[Math.sin(Y),Math.cos(Y)],O=[h.stage.x-U[0]*12,h.stage.z-U[1]*12];go(s.x,s.y,s.z);for(const [u,v] of [[18.4,3.75],[15,3.75],[12.5,2.5]]){const x=O[0]+U[0]*u+W[0]*v,z=O[1]+U[1]*u+W[1]*v;for(let k=0;k<150&&Math.hypot(p.pos.x-x,p.pos.z-z)>.35;k++){p.yaw=Math.atan2(p.pos.x-x,p.pos.z-z);__test.step(1,{mz:.6})}}return h.inside(p.pos)}'''); ok('from the lift on foot into the secret room',r)
+        r=J('''()=>{const g=__game,p=g.player,W=g.waste,bad=[];let n=0,hi=0;for(const t of W.tops){if(t.y<9)continue;const X=t.P.map(q=>q[0]),Z=t.P.map(q=>q[1]);let x=X.reduce((a,b)=>a+b)/X.length,z=Z.reduce((a,b)=>a+b)/Z.length;if(Math.abs(x)>470||Math.abs(z)>470||!pip(t.P.flat(),x,z)||n>69)continue;n++;g.intro.at=[x,z];g.intro.start();g.mission.zt=-9e5;p.pos.set(x,t.y+30,z);g.intro.openChute();g.intro.fv.set(0,-20,0);let k=0;while(g.intro.active&&k++<90)__test.step(15,{mz:-1});__test.step(6);const gy=g.heightAt(p.pos.x,p.pos.z);if(p.y>gy+5)hi++;if(g.intro.active||inBox()||!p.alive)bad.push([Math.round(x),Math.round(z),Math.round(t.y),g.intro.active,inBox(),+p.y.toFixed(1)])}return [n,hi,bad]}'''); ok('parachute lands on the roofs',r[1]>r[0]*.9 and not r[2],r)
+        r=J('''()=>{const g=__game,p=g.player,W=g.waste,o=[];let into=0,n=0;for(const t of W.tops.filter(t=>t.floors>10&&t.kind==='H').slice(0,12)){for(let a=0;a<4;a++){const X=t.P.map(q=>q[0]),Z=t.P.map(q=>q[1]),cx=X.reduce((a,b)=>a+b)/X.length,cz=Z.reduce((a,b)=>a+b)/Z.length,x=cx+Math.cos(a*1.57)*45,z=cz+Math.sin(a*1.57)*45;if(W.tops.some(q=>q.y>30&&pip(q.P.flat(),x,z)))continue;n++;g.intro.at=[x,z];g.intro.start();p.pos.set(x,60,z);g.intro.openChute();g.intro.fv.set(0,-6,0);let k=0,cut=0;p.yaw=Math.atan2(x-cx,z-cz);while(g.intro.active&&k++<200){__test.step(5,{mz:1});if(W.roofs.some(q=>p.pos.y<q.max.y-1&&p.pos.y>q.min.y&&pip(q.poly,p.pos.x,p.pos.z)))cut++}__test.step(4);if(p.y>8)into++;if(cut||inBox()||g.intro.active)o.push([t.name,a,cut,inBox(),+p.y.toFixed(1)])}}return [n,into,o]}'''); ok('against the walls: never inside one; some fly into a storey',not r[2] and r[1]>0,r)
+        r=J('''()=>{const g=__game,p=g.player,W=g.waste,H=[];let hi=0,bad=0;for(const t of W.tops)if(t.kind==='H'&&g.heightAt(t.P[0][0],t.P[0][1])>.6)bad++;for(const [x,z] of [[-2,-9],[64,9],[84,-41],[52,-95],[-48,59],[-88,21]])H.push(+g.heightAt(x,z).toFixed(1));return [H,bad]}'''); ok('hills in the gardens, houses on flat ground',min(r[0])>3 and r[1]==0,r)
+        # lutein
+        r=J('''()=>{const g=__game,M=g.mission,p=g.player;p.pos.set(0,0,70);p.y=0;M.setup();g.intro.skip();__test.step(30);M.bag.glow=1;const a=M.glowI.visible;M.drink('glow');__test.step(3);return [a,M.glowI.visible,M.glowI.count,M.fx.glow>20]}'''); ok('lutein: enemies glow',not r[0] and r[1] and r[2]>5 and r[3],r)
+    elif mode=='bots':
+        b,pg=boot(p,port,'&map=7','dev',(480,270)); J=pg.evaluate; J('__test.start()'); r=J('(()=>{const L=__game.enemies.filter(e=>e.perch);return [__game.waste.perches.length,L.length,L.filter(e=>e.perch.roof).length,Math.max(...L.map(e=>e.pos.y))]})()'); ok('bots start on roofs and storeys',r[0]>30 and r[1]>8,r); J(DOWN.replace('__test.start();','')); J(PRE); L=[]; up=0; fell=0
+        for i in range(24):
+            q=J('''()=>{const g=__game,M=g.mission,p=g.player;p.hp=100;p.alive=true;p.protectT=1e9;for(const e of g.enemies)e._w=!!e.perch;let a=0,b=0,f=0;for(let k=0;k<12;k++){p.hp=100;__test.step(15,{});for(const e of g.enemies){if(e.dead)continue;if(e.perch&&!e._w)a++;if(!e.perch&&e._w)b++;e._w=!!e.perch;if(e.perch&&Math.abs(e.pos.y-e.perch.y)>.3)f++}}return [a,b,f,g.enemies.filter(e=>e.perch&&!e.dead).length,M.alive()]}'''); L.append(q[3:]); up+=q[0]; fell+=q[2]
+        ok('bots go up while the game runs, nobody falls',up>=3 and not fell,up,fell,L)
+    else:
+        serve('dev',port); b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']); c=b.new_context(viewport={'width':640,'height':360}); c.add_init_script("localStorage.setItem('rokSettings', JSON.stringify({quality:'low'}))"); P=[]
+        for i in range(3): q=c.new_page(); hook(q,'HAB'[i]); q.goto(f'http://localhost:{port}/index.html?test&map=7&net=local'); q.wait_for_function('window.__test && __test.ready()',timeout=100000); P.append(q)
+        H,A,B=P; wait=lambda ms:H.wait_for_timeout(ms)
+        def enter(q,name,code=None):
+            q.click('#btnMp'); q.fill('#lbName',name)
+            if code: q.fill('#lbCode',code); q.click('#lbJoin')
+            else: q.click('#lbCreate')
+        enter(H,'host'); H.wait_for_selector('#lobby .code'); code=H.inner_text('#lobby .code'); enter(A,'aaa',code); enter(B,'bbb',code); wait(900); H.click('#lbStart'); wait(700)
+        run=lambda n:[ (q.evaluate('__test.step(6)'), wait(25)) for _ in range(n) for q in (H,A,B) ]
+        run(8)
+        for q in (A,B): q.evaluate('()=>{const g=__game;__test.step(1,{skip:true});let n=0;while(g.intro.active&&n++<120)__test.step(30);g.player.protectT=0}')
+        run(14); H.evaluate('()=>{for(const e of __game.enemies){e.cfg.damage=0;e.cfg.noGrenade=true}__game.mission.t=60}'); run(3)
+        r=H.evaluate('(()=>{const M=__game.mission,p=__game.player;return [M.alive()-M.bots(),M.enemyLeft()-M.alive(),p.alive,M.hostiles().includes(p)]})()'); ok('the host is not a player',r==[2,0,False,False],r)
+        # B's page stands still outside the zone: the host takes him out; A is the last player and wins although bots are left
+        if len(sys.argv)>3 and sys.argv[3]=='still':
+            H.evaluate('()=>{const g=__game,M=g.mission;M.zt=400;for(const a of g.mp.avatarList())if(a.name==="bbb"){a.tgt.set(480,0,480);a.setState=()=>{}}else{M.zone&&0}}'); A.evaluate('()=>{const g=__game;g.mission.zt=400}')
+            for _ in range(60):
+                Z=H.evaluate('[__game.mission.zone.x,__game.mission.zone.z]'); A.evaluate('([x,z])=>{const g=__game,p=g.player;p.hp=100;p.protectT=1e9;p.pos.x=x;p.pos.z=z;p.y=p.pos.y=g.heightAt(x,z)}',Z); H.evaluate('__test.step(20)'); A.evaluate('__test.step(6)'); wait(20)
+        else: B.evaluate('()=>{const g=__game,p=g.player;p.protectT=0;p.hp=0;p.alive=false;g.onPlayerDeath()}')
+        run(12); wait(3500); run(4); wait(1500); r=[q.evaluate('[__game.state,document.getElementById("endTitle").textContent,__game.mission.wid,__game.mission.bots()]') for q in P]; ok('the last player wins, the host sees who',('1위' in r[1][1]) and r[0][3]>0 and 'aaa' in H.evaluate('__game.mission.endName'),r)
+    print('BAD',BAD); print('ERR',ERR[:5]); b.close()

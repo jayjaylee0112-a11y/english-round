@@ -2,7 +2,7 @@
 const css = `#film{position:fixed;inset:0;z-index:5;background:#000;display:none;font-family:"Noto Sans KR",system-ui,sans-serif;color:#eef2f6}
 #film video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #film .msg{position:absolute;left:0;right:0;top:46%;text-align:center;font-size:16px;color:#c9d3de}
-#film button{position:absolute;right:20px;bottom:16px;display:flex;align-items:center;gap:8px;padding:8px 12px;border:0;border-radius:4px;background:#000a;color:#cfd8e2;font:600 13px inherit;font-family:inherit;cursor:pointer}
+#film button{position:absolute;right:20px;bottom:16px;display:flex;align-items:center;gap:8px;padding:8px 12px;border:0;border-radius:4px;background:#000a;color:#cfd8e2;font-family:inherit;font-weight:600;font-size:13px;cursor:pointer}
 #film kbd{border:1px solid #66727f;border-radius:4px;padding:1px 8px;color:#fff;font:700 12px system-ui}
 body.film #hud,body.film #cole{visibility:hidden!important}`;
 const FILE = 'camp_opening.mp4', MAX = 165;

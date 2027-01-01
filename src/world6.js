@@ -1,5 +1,6 @@
 // Map 6 "인천 탈환": the west half of Incheon International Airport at about 1/4.5 of its real size, with the four real runways, the real coast of
 // Yongyu island (Masian beach) and an aircraft carrier offshore. +z is the runway axis (real heading 145°), +x points to the airport expressway.
+import { join } from './join.js';
 import * as THREE from 'three';
 import { toonRamp } from './assets.js';
 import { rectPoly } from './world.js';
@@ -59,11 +60,11 @@ export const wet = (x, z) => height6(x, z) < -0.75;
 
 // ---------- drawing helpers ----------
 const CELL = 150;
-class Cells { // one merged mesh per 150 m square, hidden when it is beyond the haze
+class Cells { // one piece per 150 m square, hidden when it is beyond the haze; all pieces of one material are drawn together (join.js)
   constructor() { this.m = new Map(); this.list = []; }
   at(x, z) { const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL); let s = this.m.get(k); if (!s) this.m.set(k, s = new VSoup()); return s; }
-  finish(scene, mat, name) { for (const s of this.m.values()) { if (!s.p.length) continue; const o = s.mesh(mat); o.geometry.computeBoundingSphere(); o.name = name; scene.add(o); this.list.push(o); } this.m.clear(); }
-  update(p, far) { for (const o of this.list) { const c = o.geometry.boundingSphere; o.visible = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius < far; } }
+  finish(scene, mat, name) { const L = []; for (const s of this.m.values()) if (s.p.length) { const g = s.mesh(mat).geometry; g.computeBoundingSphere(); L.push(g); } if (L.length) this.list.push(...join(scene, L, mat, name)); this.m.clear(); }
+  update(p, far) { for (const o of this.list) { const c = o.userData.at; o.visible = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius < far; } }
 }
 const FONT = (s, b = 800) => `${b} ${s}px "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif`;
 function sign(scene, list, text, sub, x, y, z, ry, w, h, bg, fg = '#fff', lit = false) {
@@ -213,7 +214,7 @@ export function buildIncheon(scene, colliders, cvGltf, airGltf) {
 
   decorate6({ scene, signs, sign: (...a) => sign(scene, signs, ...a), C, F, deco, box, rb, rcol, col, paint, fort, hy, car, road, roofs, GY, R, CARS, taegukTex });
   streetIncheon({ C, F, deco, box, rb, rcol, hy, R, GY, fort, sign: (...a) => sign(scene, signs, ...a) });
-  C.finish(scene, mat, 'icn'); N.finish(scene, shipM, 'icnShip'); F.finish(scene, flatM, 'icnFlat'); for (const o of F.list) { o.userData.outlineParameters = { visible: false }; }
+  C.finish(scene, mat, 'icn'); N.finish(scene, shipM, 'icnShip'); F.finish(scene, flatM, 'icnFlat');
   snowOn(landM, '( 0.62 * smoothstep( 0.6, 3.0, sw.y ) )'); const IN = '( 1.0 - step( abs( sw.x ), 122.0 ) * step( abs( sw.z ), 27.5 ) * step( sw.y, 16.6 ) )';   // dry inside the terminal
   snowOn(mat, '( 0.5 * ' + IN + ' )'); snowOn(flatM, '( 0.16 * ' + IN + ' )'); snowOn(shipM, '0.1');
   const out = { sea, lift, ship, roofs, pills: PILL, plumes: [[-806, 34], [-300, -140], [-140, -150], [268, -40], [-585, -196], [500, 52]].map(([x, z]) => new THREE.Vector3(x, height6(x, z) + 7, z)) };

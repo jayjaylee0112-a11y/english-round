@@ -1,5 +1,6 @@
 // More Korean street and barracks life for Seoul (map 4) and Camp Page (map 5), after photographs: rooftop water tanks and green waterproofing, tangled power lines,
 // delivery scooters, public bikes, subway exit signs; guard post with "일단정지", blue barracks roofs, flag poles, parade ground, slogans, army trucks.
+import { join } from './join.js';
 import * as THREE from 'three';
 import { VSoup } from './station.js';
 import { SignAtlas, kit } from './deco6.js';
@@ -11,8 +12,8 @@ import { streetCamp } from './street.js';
 import { ROUTE4, CPS4 } from './route4.js';
 
 class Cells { constructor() { this.m = new Map(); this.list = []; } at(x, z) { const k = Math.floor(x / 90) + ',' + Math.floor(z / 90); let s = this.m.get(k); if (!s) this.m.set(k, s = new VSoup()); return s; }
-  finish(scene, mat, name) { for (const s of this.m.values()) if (s.p.length) { const o = s.mesh(mat); o.geometry.computeBoundingSphere(); o.name = name; scene.add(o); this.list.push(o); } this.m.clear(); }
-  update(p, far) { for (const o of this.list) { const c = o.geometry.boundingSphere; o.visible = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius < far; } } }
+  finish(scene, mat, name) { const L = []; for (const s of this.m.values()) if (s.p.length) { const g = s.mesh(mat).geometry; g.computeBoundingSphere(); L.push(g); } if (L.length) this.list.push(...join(scene, L, mat, name)); this.m.clear(); }
+  update(p, far) { for (const o of this.list) { const c = o.userData.at; o.visible = Math.hypot(c.center.x - p.x, c.center.z - p.z) - c.radius < far; } } }
 function base(colliders, hy, seed) {
   let sd = seed; const R = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296), C = new Cells(), col = (x0, x1, y0, y1, z0, z1, poly) => { const b = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)); if (poly) b.poly = poly; colliders.push(b); return b; };
   const deco = (x0, x1, y0, y1, z0, z1, hex) => C.at((x0 + x1) / 2, (z0 + z1) / 2).box(x0, x1, y0, y1, z0, z1, hex), box = (...a) => { deco(...a); col(...a.slice(0, 6)); }, rb = (x, y, z, sx, sy, sz, ry, hex, rx = 0, rz = 0) => C.at(x, z).rbox(x, y, z, sx, sy, sz, rx, ry, rz, hex);
