@@ -7,7 +7,12 @@ export function patchShaders() {
   const C = THREE.ShaderChunk; if (C._winter) return; C._winter = true;
   C.fog_fragment = `
 #ifdef USE_FOG
-  if ( fogColor.g > 2.0 ) {
+  if ( fogColor.r > 2.0 ) { /* a place without light: only the torch in the middle of the view. r - 3 = how dark, g and b = half the picture in pixels */
+    float tk = clamp( fogColor.r - 3.0, 0.0, 1.0 ), td = length( ( gl_FragCoord.xy - fogColor.gb ) / fogColor.b );
+    float tc = smoothstep( 0.98, 0.30, td ) * 0.78 + smoothstep( 0.42, 0.05, td ) * 0.42, ta = 1.0 / ( 1.0 + vFogDepth * vFogDepth * 0.0016 );
+    vec3 tb = gl_FragColor.rgb * ( vec3( 0.085, 0.09, 0.115 ) * smoothstep( 40.0, 4.0, vFogDepth ) + vec3( 1.12, 1.06, 0.92 ) * tc * ta );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, tb, tk );
+  } else if ( fogColor.g > 2.0 ) {
     float nvL = clamp( dot( gl_FragColor.rgb, vec3( 0.30, 0.59, 0.11 ) ), 0.0, 1.0 );
     #ifdef NVG_HOT
       gl_FragColor.rgb = vec3( 0.80 + 0.20 * nvL );
@@ -44,9 +49,9 @@ export function snowScene(scene) { scene.traverse(o => { if (o.isMesh && o.name 
 // --- falling snow: one draw call, all motion in the vertex shader, wrapped around the camera ---
 export class Snowfall {
   constructor(scene, n) {
-    const B = this.B = new THREE.Vector3(44, 24, 44); const p = new Float32Array(n * 3), s = new Float32Array(n * 2);
+    const B = this.B = new THREE.Vector3(44, 24, 44); const p = new Float32Array((n *= 2) * 3), s = new Float32Array(n * 2); this.n = n / 2;
     for (let i = 0; i < n; i++) { p[i * 3] = Math.random() * B.x; p[i * 3 + 1] = Math.random() * B.y; p[i * 3 + 2] = Math.random() * B.z; s[i * 2] = 0.6 + Math.random() * 0.8; s[i * 2 + 1] = Math.random() * 6.283; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('s', new THREE.BufferAttribute(s, 2));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('s', new THREE.BufferAttribute(s, 2)); g.setDrawRange(0, this.n); this.geo = g;
     this.u = { t: { value: 0 }, box: { value: B }, dim: { value: 1 }, px: { value: 600 } };
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, uniforms: this.u,
       vertexShader: `attribute vec2 s; uniform float t; uniform vec3 box; uniform float px; varying float a;
@@ -56,5 +61,5 @@ export class Snowfall {
       fragmentShader: `uniform float dim; varying float a; void main(){ vec2 c = gl_PointCoord - 0.5; float r = 1.0 - smoothstep( 0.18, 0.5, length( c ) ); gl_FragColor = vec4( vec3( 0.92, 0.95, 1.0 ) * dim, r * a * 0.95 * mix( 0.35, 1.0, step( 0.5, dim ) ) ); }` });
     m.userData.outlineParameters = { visible: false }; this.pts = new THREE.Points(g, m); this.pts.frustumCulled = false; this.pts.renderOrder = 5; scene.add(this.pts);
   }
-  update(dt, show, nvg, px) { this.pts.visible = show; if (!show) return; this.u.t.value = (this.u.t.value + dt) % 4000; this.u.dim.value = nvg ? 0.22 : 1; this.u.px.value = px; }
+  update(dt, show, nvg, px, storm = 0) { this.pts.visible = show; if (!show) return; this.geo.setDrawRange(0, Math.round(this.n * (1 + storm))); px *= 1 + storm * 0.7; this.u.t.value = (this.u.t.value + dt * (1 + storm * 3.2)) % 4000; this.u.dim.value = nvg ? 0.22 : 1; this.u.px.value = px; }
 }

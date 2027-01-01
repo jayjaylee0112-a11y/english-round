@@ -25,7 +25,7 @@ const sstep = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 export const roadX = z => 3 + Math.sin(z * 0.05) * 2;
 // underground spaces (subway station): floors used only by whoever is below the surface there (or always, for the stairwell)
 export const UNDER = { zones: [] };
-export function groundAt(x, z, y) { if (MAPSTATE.id === 7) return floor7(x, z, y); const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.always || (u.near ? y < u.floor(x, z) + 4.2 : y < h - 1.2))) return u.floor(x, z); return h; }
+export function groundAt(x, z, y) { if (MAPSTATE.id === 7) return floor7(x, z, y); const h = heightAt(x, z); for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1 && (u.at || u.always || (u.near ? y < u.floor(x, z) + 4.2 : y < h - 1.2))) return u.at ? u.at(x, z, y) : u.floor(x, z); return h; }
 // inside a walkable underground space (so rays and bullets aren't stopped by the terrain above it)
 export function underFloor(x, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) return u.floor(x, z); return null; }
 export function openUnder(x, y, z) { for (const u of UNDER.zones) if (x > u.x0 && x < u.x1 && z > u.z0 && z < u.z1) { const f = u.floor(x, z); if (y > f - 0.4 && y < (u.ceil ? u.ceil(x, z) : f + 4.5)) return true; } return false; }

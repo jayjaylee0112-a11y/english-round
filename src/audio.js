@@ -66,7 +66,7 @@ export function track(name, bed = false) {   // bed: music that runs under a voi
 // The song of the menu. It is four minutes long, so it is streamed by the browser instead of being unpacked in memory (that would take 100 MB)
 export function song(name) {
   const a = new Audio(); a.loop = true; a.preload = 'none'; let on = false, k = 0, id = null, busy = false; const KEY = 'eg_' + name;
-  const tick = () => { k = Math.max(0, Math.min(1, k + (on ? 0.03 : -0.06))); a.volume = Math.min(1, audio.volume * 0.3) * k * k; if (!on && k === 0) { clearInterval(id); id = null; a.pause(); } };
+  const tick = () => { k = Math.max(0, Math.min(1, k + (on ? 0.03 : -0.06))); a.volume = Math.min(1, audio.volume * 0.2) * k * k; if (!on && k === 0) { clearInterval(id); id = null; a.pause(); } };
   addEventListener('pagehide', () => { try { sessionStorage.setItem(KEY, on ? a.currentTime.toFixed(1) : '0'); } catch (e) { /* private mode */ } });   // the next mission page goes on where this one was
   return { get on() { return on; }, el: a,
     play() { if (on || busy) return; busy = true; if (!a.src) { a.src = url(name); let t = 0; try { t = +sessionStorage.getItem(KEY) || 0; } catch (e) { /* private mode */ } if (t > 1) a.addEventListener('loadedmetadata', () => { if (t < a.duration - 5) a.currentTime = t; }, { once: true }); } a.volume = 0;

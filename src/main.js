@@ -32,6 +32,10 @@ import { initShops } from './shops.js';
 import { patchShaders, snowScene, snowOn, Snowfall } from './winter.js';
 import { Civilians, loadCivs } from './civ.js';
 import { Story } from './story.js';
+import { buildBlocks, inBlock } from './tower4.js';
+import { Storm } from './storm.js';
+import { Notes, allNotes, lastPage } from './notes.js';
+import { underStation, STATION } from './station.js';
 import { propMat } from './world3.js';
 import { buildDetails, detailSkip } from './details.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -103,9 +107,10 @@ class Game {
       try { setRuinKit(await new GLTFLoader().loadAsync((window.ASSET_URLS && window.ASSET_URLS['ruin_kit.glb']) || 'assets/ruin_kit.glb')); } catch (e) { console.warn('ruin kit', e); }
       this.colliders = []; this.sky = duskSky(this.scene); this.scene.fog = new THREE.Fog(0x4a5464, 12, 150); r.toneMappingExposure = 1.35;
       this.landmarkBoxes = []; const lmSkip = landmarkSkip();
-      const skip = b => lmSkip(b) || detailSkip(b) || CLEAR4.some(([x, z, rr]) => Math.hypot(b.cx - x, b.cz - z) < rr);
+      const skip = b => lmSkip(b) || detailSkip(b) || inBlock(b.cx, b.cz, 7) || CLEAR4.some(([x, z, rr]) => Math.hypot(b.cx - x, b.cz - z) < rr);
       buildStation(this.scene, this.landmarkBoxes);
-      this.landmarks = buildLandmarks(this.scene, this.landmarkBoxes); this.details = buildDetails(this.scene, this.landmarkBoxes); this.colliders.push(...this.landmarkBoxes); this.deco = decorate4(this.scene, null, heightAt, blockedAt, busySpot);
+      for (const B of buildBlocks(this.scene)) { const o = new THREE.Box3(); for (const q of B.boxes) o.union(q); o.parts = B.boxes; this.landmarkBoxes.push(o); }
+      this.landmarks = buildLandmarks(this.scene, this.landmarkBoxes); this.details = buildDetails(this.scene, this.landmarkBoxes); this.colliders.push(...this.landmarkBoxes); this.deco = decorate4(this.scene, null, heightAt, (x, z, r) => blockedAt(x, z, r) || inBlock(x, z, 3 + (r || 0)), busySpot);
       this.chunks = new ChunkManager4(this.scene, this.colliders, skip); this.farCity = new FarCity(this.scene, skip); this.covers = [];
       w = { plumes: [[-560, -1890], [-380, -2300], [560, -1300], [60, -1560], [-470, -2050], [-300, -1690]].map(([x, z]) => new THREE.Vector3(x, heightAt(x, z) + 14, z)) };
     } else if (M5) { // Camp Page, Yanggu: dawn in a mountain valley
@@ -157,7 +162,7 @@ class Game {
     if (M3 || M5 || M6) { const seen = new Set(); this.tplNk.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); this.nkMats.push(m); m.defines = { ...(m.defines || {}), NVG_HOT: '' }; m.needsUpdate = true; } }); }
     if (Soldier.crowd) for (const t of [this.tplNk, this.tplAlly, this.map === 7 ? null : this.tplUs]) if (t) Soldier.crowd.prepare(t, [Soldier.nearGeo, Soldier.farGeo, Soldier.fineGeo]);
     this.fogDay = this.scene.fog ? this.scene.fog.color.clone() : null; if (this.map >= 3) this.player.vmScene.fog = new THREE.Fog(0, 900, 1800);
-    if (this.map >= 4) this.juice = new Juice(this); this.resetLevel(); await this.prewarm(); if (!TEST) await this.warmHud(); this.menu3 = new MenuScene(this); this.menu3.fade = $('mFade'); if (!TEST || /[?&]menu/.test(location.search)) this.menu3.begin();
+    if (this.map >= 4) this.juice = new Juice(this); if (M4 || M6) { this.notes = new Notes(this); const L = M4 ? this.landmarkBoxes : this.icnBoxes; L.push(...this.notes.boxes); this.colliders.push(...this.notes.boxes); this.storm = new Storm(this); } this.resetLevel(); await this.prewarm(); if (!TEST) await this.warmHud(); this.menu3 = new MenuScene(this); this.menu3.fade = $('mFade'); if (!TEST || /[?&]menu/.test(location.search)) this.menu3.begin();
     this.state = 'menu'; ui.show(); if (TEST) $('loading').classList.add('hidden'); else { $('loading').classList.add('gone'); setTimeout(() => $('loading').classList.add('hidden'), 950); }
   }
   // every shader, picture and mesh of the first minutes goes to the graphics card while the loading screen is still up. It used to happen in the middle of the fight (freezes of 0.1 to 0.3 s)
@@ -197,7 +202,7 @@ class Game {
   // delayed ending that belongs to this round only: restarting (or respawning) in the meantime cancels it
   later(fn, ms) { const n = this.round || 0; setTimeout(() => { if ((this.round || 0) === n) fn(); }, ms); }
   resetLevel() { this.round = (this.round || 0) + 1; this.fellAt = ''; this.fell = 0; if (this.strike) this.strike.reset();
-    for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = []; for (const s of [...this.shields]) this.dropShield(s); setJet(0); setWind(0); setEngine(0); this.daze = 0; if (this.whiteEl) this.whiteEl.style.display = 'none'; this.streak = 0; this.slowT = 0; if (this.story) this.story.reset();
+    for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = []; for (const s of [...this.shields]) this.dropShield(s); setJet(0); setWind(0); setEngine(0); this.daze = 0; if (this.whiteEl) this.whiteEl.style.display = 'none'; this.streak = 0; this.slowT = 0; if (this.storm) this.storm.reset(); this.dark = 0; if (this.story) this.story.reset();
     if (this.player.inVehicle) this.player.exitVehicle(false);
     if (this.player.inJet) { this.player.inJet.pilot = null; this.player.inJet = null; }
     for (const c of this.covers) c.taken = null;
@@ -253,8 +258,23 @@ class Game {
     let near = this.map === 4 ? 14 : this.map === 5 ? 24 : this.map === 7 ? 90 : 10, far = this.map === 7 ? 600 : this.map === 4 ? 140 : this.map === 5 ? 380 : this.map === 6 ? (this.player.pos.x < -800 || this.player.aboard ? 560 : 330) : 72; if (this.map === 6) near = 40;
     if (p.inJet) { const a = p.pos.y - heightAt(p.pos.x, p.pos.z); near = 90; far = Math.max(450, a * 2.6 + 450); if (p.inJet.isHeli) { near = 60; far = 420 + a * 2; } }
     else if (this.intro && this.intro.active && this.intro.stage !== 'plane') { const a = this.player.pos.y - heightAt(this.player.pos.x, this.player.pos.z); near = Math.min(260, 40 + a * 0.4); far = this.map === 7 ? 600 + a * 2.2 : Math.max(this.map === 4 ? 260 : 160, a * 3.4 + 300); }
-    else { if (this.nvg) { near = 22; far = this.map === 4 ? 210 : this.map === 6 ? 300 : 150; } if (p.ads && p.wdef && p.wdef.scope && !p.inVehicle) { near *= 2.2; far *= 3.2; } if (p.inVehicle && p.tankZoom > 0.5) far *= 1.6; }
+    else { if (this.nvg) { near = 22; far = this.map === 4 ? 210 : this.map === 6 ? 300 : 150; } if (p.ads && p.wdef && p.wdef.scope && !p.inVehicle) { near *= 2.2; far *= 3.2; } if (p.inVehicle && p.tankZoom > 0.5) far *= 1.6; const s = this.stormK(); if (s > 0) { near += ((this.nvg ? 8 : 1.5) - near) * s; far += ((this.nvg ? 105 : 25) - far) * s; } }
     const k = Math.min(1, dt * 4); f.near += (near - f.near) * k; f.far += (far - f.far) * k;
+  }
+  // how much of the blizzard reaches the eye (nothing under the ground, half of it high up in a cable car)
+  stormK() { const S = this.storm, p = this.player; return !S || (this.mp && this.mp.isHost) || p.underground || p.inJet ? 0 : S.k * (p.zip ? 0.55 : p.aboard ? 0.4 : 1); }
+  // how far a soldier can see now, 1 = as always: less in the dark station and in a blizzard
+  sightOf(e) { if (this.map === 4 && underStation(e.pos.x, e.pos.y, e.pos.z)) return e.team === 'enemy' ? 0.45 : 0.6; const k = this.storm ? this.storm.k : 0; return k ? 1 - (e.team === 'enemy' ? 0.62 : 0.5) * k : 1; }
+  relock() { input.lock(); }
+  // City Hall Station has no power: every material goes dark and a torch lights up the middle of the view (winter.js). In a blizzard the air and the sky turn white
+  air(dt) {
+    if (this.map !== 4 && this.map !== 6) return; const p = this.player, f = this.scene.fog, vf = this.player.vmScene.fog, sky = this.sky && this.sky.material.uniforms, deep = this.map === 4 && p.underground && !(this.mp && this.mp.isHost) && underStation(p.pos.x, p.pos.y, p.pos.z);
+    if (deep) { if (this.nvg) this.setNvg(false); if (this.darkRound !== this.round && this.state === 'play') { this.darkRound = this.round; this.hud.banner('정전된 시청역', '손전등만 켜고 싸워라 · Blackout — torch only'); sfx.click(); } }
+    const was = this.dark || 0, d = this.dark = Math.max(0, Math.min(1, was + (deep ? dt / 0.7 : -dt / 0.5))), s = this.stormK(); this.seeM = this.nvg ? 70 : 70 - 44 * s;
+    if (STATION.sos) STATION.sos.visible = deep || d > 0;
+    if (d > 0) { const c = this.renderer.domElement; f.color.setRGB(3 + d, c.width / 2, c.height / 2, THREE.SRGBColorSpace); /* three.js turns it back into these numbers on the way to the shader */ vf.color.copy(f.color); }
+    else if (!this.nvg) { f.color.copy(this.fogDay); if (s > 0) { const w = this.storm.col; f.color.r += (w[0] - f.color.r) * s; f.color.g += (w[1] - f.color.g) * s; f.color.b += (w[2] - f.color.b) * s; } if (was > 0) vf.color.setRGB(0, 0, 0); }
+    if (sky && sky.haze) { if (this.nvg || d > 0) sky.haze.value.set(0, 0, 0, this.nvg ? 0 : d); else { const q = f.color.getRGB(this.hazeC || (this.hazeC = {}), THREE.SRGBColorSpace); sky.haze.value.set(q.r, q.g, q.b, Math.min(1, s * 1.05)); } }
   }
   pause() { if (this.state !== 'play') return; if (this.mp) { this.menuOpen = true; input.unlock(); ui.pause(true); return; }   // the war goes on without you: only the controls stop
     this.state = 'pause'; input.unlock(); setJet(0); setWind(0); setEngine(0); stopVoice(); setRotor(0); if (this.intro && this.intro.cine) this.intro.cine.pause(); if (this.film) this.film.pause(); ui.pause(true); }
@@ -267,7 +287,7 @@ class Game {
   panOf(q) { const p = this.player; const a = Math.atan2(-(q.x - p.pos.x), -(q.z - p.pos.z)) - p.yaw; return -Math.sin(a) * 0.8; }
   ambience(dt) {
     const p = this.player, quiet = this.state === 'menu' && this.menu3 && this.menu3.on, out = quiet || !(this.intro && this.intro.active && this.intro.stage === 'plane');
-    if (this.snow) this.snow.update(dt, quiet || out && !p.underground && !(this.map === 6 && Math.abs(p.pos.x) < 121 && Math.abs(p.pos.z) < 27 && p.pos.y < 16), this.nvg, this.renderer.domElement.height);
+    if (this.snow) this.snow.update(dt, quiet || out && !p.underground && !(this.map === 4 && this.mission.blockAt && (this.roofed = this.mission.blockAt(p.pos)) && p.y < this.roofed.F(this.roofed.n) - 0.5) && !(this.map === 6 && Math.abs(p.pos.x) < 121 && Math.abs(p.pos.z) < 27 && p.pos.y < 16), this.nvg, this.renderer.domElement.height, this.storm && !quiet ? this.stormK() : 0);
     if ((this.ambT2 = (this.ambT2 || 0) - dt) > 0) return; this.ambT2 = 0.25;
     if (this.civs) { const d = this.civs.update(p.pos, Math.min(110, this.scene.fog.far)); if (this.story) this.story.civNear = this.state === 'play' && p.alive ? d : 1e9; }
     // engines: yours, or the closest tank that is moving
@@ -314,7 +334,7 @@ class Game {
     if (this.state === 'end' && win && this.mission.tm) { $('endTitle').textContent = this.mission.endText(true); $('endTitle').className = 'win'; }   // you were out, but your team has won
     if (this.state !== 'play') return; this.state = 'end'; input.unlock(); setJet(0); setWind(0); this.menuOpen = false; ui.pause(false);
     const title = this.mission.br ? this.mission.endText(win) : win ? (this.map === 6 ? '인천 탈환 성공!' : this.map === 5 ? '캠프 페이지 탈출 성공!' : this.map === 4 ? '서울 탈환 성공!' : this.map === 3 ? '북한군 공장 전부 파괴!' : this.map === 2 ? '351고지 점령!' : '구역 확보!') : (this.map >= 3 && this.mission.done ? '기지 함락' : '전사했습니다');
-    $('btnCheckpoint').classList.toggle('hidden', win || !!this.mp || !!this.mission.br || !!this.mission.done); if (this.mp) $('btnAgain').textContent = '메뉴로 (방 나가기)'; ui.result(win, title, this.feats.finish(win));
+    $('btnCheckpoint').classList.toggle('hidden', win || !!this.mp || !!this.mission.br || !!this.mission.done); if (this.mp) $('btnAgain').textContent = '메뉴로 (방 나가기)'; ui.result(win, title, this.feats.finish(win)); if (win && this.notes && allNotes()) setTimeout(() => { if (this.state === 'end') lastPage(); }, TEST ? 50 : 4200);
   }
 
   throwGrenade(from, target, byPlayer, vel, team = 'enemy') {
@@ -366,7 +386,7 @@ class Game {
       if (intro) { intro.update(dt, inp); if (intro.stage === 'plane') { this.fx.update(dt); return; } }
       else if (this.mp && this.mp.isHost) this.mp.spectate(dt, inp);
       else {
-        if (this.map >= 3 && this.map < 7 && inp.chute) this.setNvg(!this.nvg);
+        if (this.map >= 3 && this.map < 7 && inp.chute) { if (this.dark > 0.2) this.hud.toast('지하에서는 손전등만 쓴다'); else this.setNvg(!this.nvg); }
         if (this.daze > 0) inp = { ...inp, mz: this.daze > 1.1 ? 0 : inp.mz, mx: this.daze > 1.1 ? 0 : inp.mx, sprint: false, fire: this.daze > 1.4 ? false : inp.fire };
         this.player.update(dt, inp); if (this.daze > 0) this.dazeStep(dt);
       }
@@ -383,7 +403,7 @@ class Game {
       for (const a of this.allies) this.unitStep(M, a, dt);
       { const S = this.story, say = S && S.lineT > 0.6 && S.cur ? (S.cur.startsWith('m_') ? 'miller' : S.cur.startsWith('k_') ? 'kang' : S.cur.startsWith('p_') ? 'park' : '') : '', c = this.camera.position; for (const a of this.allies) if ((a.buddy || a.puppet) && a.side !== 'rok' && !a.dead && a.root.visible && a.pos.distanceToSquared(c) < 900) faceTick(a, dt, a.side === say, this.elapsed); }
       this.updateGrenades(dt);
-      this.mission.muster(); this.mission.update(dt);
+      this.mission.muster(); this.mission.update(dt); if (this.storm && !(this.intro && this.intro.active)) this.storm.step(dt, !(this.mp && this.mp.isClient)); if (this.notes) this.notes.update();
       if (this.noiseT > 0) { this.noiseT -= dt; if (this.noiseT <= 0) this.noiseAt = null; }
     } else if (this.state === 'menu' && this.menu3 && this.menu3.on) this.menu3.update(Math.min(dt, 0.1));
     else if (this.player) this.player.updateCamera(dt);
@@ -395,7 +415,7 @@ class Game {
     this.ambience(dt);   // snow, civilians, engine sounds
     if (this.deco && (this.frameNo & 15) === 0) this.deco.update(this.camera.position, this.scene.fog.far);
     if (this.icn) this.icn.update(dt, this.camera.position, this.scene.fog.far);
-    this.fx.update(dt); if (this.juice) this.juice.update(dt); if (!(this.state === 'menu' && this.menu3 && this.menu3.on)) this.updateFog(dt); if (this.sky) this.sky.position.copy(this.camera.position);
+    this.fx.update(dt); if (this.juice) this.juice.update(dt); if (!(this.state === 'menu' && this.menu3 && this.menu3.on)) { this.updateFog(dt); this.air(dt); } if (this.sky) this.sky.position.copy(this.camera.position);
     { const wantFar = (this.intro && this.intro.active && this.intro.stage !== 'plane') || this.player.inJet || this.state === 'menu' ? 3600 : 1200; if (this.camera.far !== wantFar) { this.camera.far = wantFar; this.camera.updateProjectionMatrix(); } }
     if (this.nvgModel) { // goggles flip down in front of the eyes (or up and away)
       if (this.nvgAnim > 0) { this.nvgAnim -= dt; const k = 1 - Math.max(0, this.nvgAnim) / 0.4; const t = this.nvgDir > 0 ? k : 1 - k; this.nvgModel.visible = this.nvgAnim > 0;

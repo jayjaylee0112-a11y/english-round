@@ -174,7 +174,7 @@ export class Enemy extends Soldier {
   }
   canSeePlayer(game) {
     const T = this.T || game.player; const pe = T.eye(V()); const me = this.eye(tmpB).clone();
-    const d = me.distanceTo(pe); if (d > (this.cfg.range || 60)) return false;
+    const d = me.distanceTo(pe); if (d > (this.cfg.range || 60) * (game.sightOf ? game.sightOf(this) : 1)) return false;
     if (!this.alert) { // field of view check when unaware
       const fwd = tmpA.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); const to = tmpC.copy(pe).sub(me).setY(0).normalize();
       if (fwd.dot(to) < 0.3 && d > 8) return false;

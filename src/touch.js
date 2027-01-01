@@ -8,6 +8,7 @@ export const touch = { on: false, coarse: COARSE, phone: COARSE && Math.min(scre
 // ---------- the words on the screen name keys: say the button instead ----------
 const HOST = 'WASD 이동 · Shift 빠르게 · Space/C 위아래 · N 플레이어 따라가기';
 const WORDS = [
+  ['/ 키로 야간투시경을 써라', '야투경 버튼으로 야간투시경을 써라'],
   [HOST, '조이스틱 이동 · 오른쪽 버튼: 위 · 아래 · 다음 사람'], ['WASD 이동 · 마우스 시점 · Shift 빠르게 · Space/C 위아래 · N 플레이어 따라가기', '조이스틱 이동 · 화면을 밀어 보기 · 오른쪽 버튼: 위 · 아래 · 다음 사람'],
   ['W/S 전진·후진 · A/D 좌우 · Space 상승 · C 하강 · 클릭 기관총 · G 로켓 · V 시점 · 땅 가까이에서 Z 하차', '조이스틱 이동 · 화면을 밀어 방향 · 오른쪽 버튼: 상승 · 하강 · 사격 · 로켓'],
   ['W/S 스로틀 · 마우스 피치·롤 · A/D 러더 · 클릭 기관포 · Space 폭탄 · V 시점 · Z 하차(공중이면 비상탈출) · 조종기(LiteRadio) 연결 가능', '조이스틱 위로 속도 올리기 · 오른쪽 화면을 누른 채 밀면 기울어진다'],

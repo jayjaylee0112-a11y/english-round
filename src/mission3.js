@@ -155,7 +155,7 @@ export class Mission3 extends Mission2 {
       for (const f of this.factories) f.core.root.visible = f.core.pos.distanceTo(p.pos) < 160;
       this.cpObjs.forEach((o, i) => { o.grp.visible = i === this.cpIndex + 1 || o.grp.position.distanceTo(p.pos) < 140; }); }
     // checkpoints
-    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive && !p.inJet && !p.aboard ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < (this.cpR || 12))) { this.unlockCp(i); break; } } }
+    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive && !p.inJet && !p.aboard ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (this.locked && this.locked(i)) break; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < (this.cpR || 12))) { this.unlockCp(i); break; } } }
     this.buildBases(FP);
     for (const o of this.cpObjs) o.glow.scale.setScalar(3 + Math.sin(this.t * 4) * 0.4);
     // NK soldiers that reach the ROK factory sabotage its core
@@ -222,7 +222,7 @@ export class Mission3 extends Mission2 {
     p.loadCur(); p.protectT = 4; p.rpgReload = 0; p.switchT = 0.3; g.hud.banner(`재투입: ${this.cpObjs[this.cpIndex].name}`, '무기는 그대로 · 4초간 보호');
     if (g.chunks) { g.chunks.update(p.pos.x, p.pos.z, true); g.chunks.dirty = true; }
     // clear enemies camping right on top of the checkpoint
-    for (const e of g.enemies) if (!e.dead && e.pos.distanceTo(p.pos) < 14) e.damage(999, e.pos, g);
+    for (const e of g.enemies) if (!e.dead && !e.blk && e.pos.distanceTo(p.pos) < 14) e.damage(999, e.pos, g);
     for (const e of g.enemies) this.updateSleep(e); for (const a of g.allies) this.updateSleep(a);
   }
 }

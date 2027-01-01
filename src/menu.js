@@ -1,5 +1,6 @@
 // The menu over the live scene: names, lines and facts of the missions, tabs, difficulty, records, feedback, music, and the pause and result screens.
 // The page itself (what stands where) is in index.html, the moving picture behind it in menu3d.js.
+import { notesHtml, bindNotes, noteCount, PAGES } from './notes.js';
 import { MEDALS, LEVELS } from './feats.js';
 import { song, initAudio, setVolume } from './audio.js';
 
@@ -14,13 +15,13 @@ export const INFO = {
     win: ['We are still here. We held the line.', '우리는 살아남았다. 끝까지 지켜 냈다.'] },
   4: { mode: 'origin', ch: 'CHAPTER 1-1', no: '1-1장', ko: '서울 탈환', en: 'TAKE BACK SEOUL', place: '서울 용산 → 시청', time: '13~15분', stars: 4, brief: 'C-17에서 뛰어내려 용산에 내린다. 남산을 지나 서울광장까지, 빼앗긴 도시를 되찾아라.',
     lines: [['We are going home. We are taking Seoul back.', '집으로 간다. 서울을 되찾는다.'], ['This street used to be full of people.', '이 거리는 사람들로 가득했다.'], ['The tower is still standing. So are we.', '탑은 아직 서 있다. 우리도 그렇다.'], ['Turn the lights of the city back on.', '이 도시의 불을 다시 켜자.']],
-    plan: [['밤하늘 강하', `C-17에서 뛰어내려요. 낙하산은 250 m에서 저절로 펴져요.`], ['박물관 방어', '착지하면 북한군 약 100명이 한 번에 밀려와요.'], ['남산으로', '용산을 지나 케이블을 타고 N서울타워로 가서 첫 번째 코어를 부숴요.'], ['서울광장', '집라인으로 세종대로에 내려 시청역 지하 요새를 뚫고 두 번째 코어를 부수면 승리!']],
-    tips: [`바닥의 노란 화살표가 길이에요.`, `어두우면 땅에서 ${k('/', '야투경')} 로 야간투시경을 써요.`, `전차가 노리면 엄폐하고, RPG 3발이면 부서져요.`, '길가의 빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 주황색 낙하산으로 보급품이 떨어져요.'],
+    plan: [['밤하늘 강하', `C-17에서 뛰어내려요. 낙하산은 250 m에서 저절로 펴져요.`], ['박물관 방어', '착지하면 북한군 약 100명이 한 번에 밀려와요.'], ['남산으로', '용산을 지나 케이블카를 타고 올라가요. 승강장 옥상의 저격수를 잡고 첫 번째 코어를 부숴요.'], ['아파트', '케이블카로 세종대로에 내려, 아파트를 1층부터 옥상까지 올라가 저격수를 잡아요.'], ['서울광장', '정전된 시청역을 손전등만 켜고 지나가 두 번째 코어를 부수면 승리!']],
+    tips: [`바닥의 노란 화살표가 길이에요.`, `눈보라가 오면 ${k('/', '야투경')} 로 야간투시경을 써요.`, `전차가 노리면 엄폐하고, RPG 3발이면 부서져요.`, '길가의 빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 주황색 낙하산으로 보급품이 떨어져요.'],
     win: ['The lights of Seoul are on again.', '서울의 불이 다시 켜졌다.'] },
   6: { mode: 'origin', ch: 'CHAPTER 1-2', no: '1-2장', ko: '인천 탈환', en: 'THE INCHEON LANDING', place: '영종도 · 인천국제공항', time: '12~14분', stars: 4, brief: '항공모함에서 출발해 마시안 해변에 상륙한다. 공항을 되찾아 사람들에게 돌아갈 길을 열어라.',
     lines: [['The sea is cold. The beach is waiting.', '바다는 차갑고, 해변은 기다린다.'], ['One airport. One morning. One chance.', '공항 하나. 아침 하나. 기회도 한 번.'], ['They were waiting for a plane that never came.', '그들은 오지 않는 비행기를 기다리고 있었다.'], ['We came back for them.', '우리는 그들을 위해 돌아왔다.']],
     plan: [['갑판에서 출발', '상륙정을 타면 마시안 해변, 헬기를 타면 공항고속도로로 가요. KF-16 전투기도 탈 수 있어요.'], ['보호막 끄기', '레이더 기지나 톨게이트를 먼저 점령해야 터미널의 보호막이 풀려요.'], ['제1여객터미널', '코어를 부수고 60초 동안 지키면 승리!']],
-    tips: ['해변에서는 멈추지 말고 엄폐물 사이로 뛰어요.', `톨게이트에서는 적 전차에 ${k('Z', '행동')} 로 올라타 빼앗을 수 있어요.`, `14명을 쓰러뜨리면 ${k('Y', '공중')} 로 공중 지원을 불러요.`, '빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 보급품이 떨어져요.'],
+    tips: ['해변에서는 멈추지 말고 엄폐물 사이로 뛰어요.', `눈보라가 오면 ${k('/', '야투경')} 로 야간투시경을 써요.`, `톨게이트에서는 적 전차에 ${k('Z', '행동')} 로 올라타 빼앗을 수 있어요.`, `14명을 쓰러뜨리면 ${k('Y', '공중')} 로 공중 지원을 불러요.`, '빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 보급품이 떨어져요.'],
     win: ['The flag is back over the airport.', '공항에 태극기가 다시 올랐다.'] },
   7: { mode: 'clash', ch: 'CLASH', no: '맵 1', card: '디에이치 자이 개포', ko: '전갈부대: 훈련', en: 'THE TRAINING GROUND', place: '디에이치 자이 개포', time: '2~9분', stars: 5, brief: '전쟁 전, 한국을 본떠 만든 비밀 훈련장. 60명이 뛰어내리고 한 명만 남는다.',
     lines: [['Sixty jump. One walks home.', '60명이 뛰어내리고, 한 명만 걸어서 돌아간다.'], ['Before the war, there was a training ground.', '전쟁이 시작되기 전, 훈련장이 있었다.'], ['Learn the streets. Trust no window.', '거리를 외워라. 어떤 창문도 믿지 마라.'], ['It was only practice. Until it wasn’t.', '그저 연습이었다. 그날이 오기 전까지는.']],
@@ -69,7 +70,7 @@ export function setupMenu(game, { settings, save, soloMode, version, test }) {
   const setHome = $('p-set'), box = $('setBox');
   function records() {
     const got = MEDALS.filter(m => F.d.medals[m[0]]).length; $('p-rec').innerHTML = ORDER.map(m => { const r = F.d.rec[m] || {}, q = INFO[m]; return `${m === 5 || m === 7 ? `<div class="hh">${MODES[q.mode].en}</div>` : ''}<div class="rec"><div class="r${r.rank ? '' : ' no'}">${r.rank || '–'}</div><b>${q.ko}</b><span class="v">${r.best ? r.best.toLocaleString() + '점' : '아직 없음'}</span><span>${[r.wins ? r.wins + '번 성공' : '', r.place ? `최고 ${r.place}위` : ''].filter(Boolean).join(' · ') || q.place}</span><span class="v" style="font-weight:600;color:#aeb3b9">${r.time ? '가장 빠른 성공 ' + clock(r.time) : ''}</span></div>`; }).join('') +
-      `<div class="hh">훈장<em>${got} / ${MEDALS.length}</em></div><div class="medals">${MEDALS.map(m => medalHtml(m, F.d.medals[m[0]])).join('')}</div><p class="note">기록과 훈장은 이 컴퓨터의 이 브라우저에만 저장돼요.</p>`;
+      `<div class="hh">훈장<em>${got} / ${MEDALS.length}</em></div><div class="medals">${MEDALS.map(m => medalHtml(m, F.d.medals[m[0]])).join('')}</div>${notesHtml()}<p class="note">기록과 훈장은 이 컴퓨터의 이 브라우저에만 저장돼요.</p>`; bindNotes($('p-rec'));
   }
   // ---------- what do you think? (copied to the clipboard, nothing is sent) ----------
   const A = { fun: '', hard: '', lag: '' };
@@ -103,7 +104,7 @@ export function setupMenu(game, { settings, save, soloMode, version, test }) {
       const p = game.player, E = $('end'), acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0, br = game.mission.br, st = game.strike, more = !win && !br && !game.mp && !game.mission.done, cell = (a, b, c = '') => `<div class="${c}"><span>${a}</span><b>${b}</b></div>`;
       $('endTitle').textContent = title; $('endTitle').className = win ? 'win' : 'lose'; const L = win ? I && I.win : br ? LOST.br : game.mission.done ? LOST.base : LOST.story; $('endLine').innerHTML = L ? `${L[0]}<br><span style="font:500 14px/1.6 'Noto Sans KR',system-ui;color:#aeb3b9">${L[1]}</span>` : '';
       body.classList.add('stopped'); /* fallen, but the game goes on from the checkpoint: no rank yet */ const rk = $('rank'); rk.style.display = R && !more ? '' : 'none'; if (R) { rk.className = R.rank; rk.textContent = R.rank; rk.style.animation = 'none'; void rk.offsetWidth; rk.style.animation = ''; }
-      $('endStats').innerHTML = (R && !more ? cell('점수', R.score.toLocaleString()) + cell(R.record ? '신기록!' : '최고 기록', R.best.toLocaleString(), R.record ? 'new' : '') : '') + cell('쓰러뜨린 적', p.kills) + cell('헤드샷', p.heads) + cell('명중률', acc + '%') + cell(br ? '살아남은 시간' : '시간', clock(br && R ? F.s.t : game.elapsed)) + (br || !st ? '' : cell('최고 연속 킬', st.best)) + (R && !game.mp ? cell('난이도', R.level.ko) : '');
+      $('endStats').innerHTML = (R && !more ? cell('점수', R.score.toLocaleString()) + cell(R.record ? '신기록!' : '최고 기록', R.best.toLocaleString(), R.record ? 'new' : '') : '') + cell('쓰러뜨린 적', p.kills) + cell('헤드샷', p.heads) + cell('명중률', acc + '%') + cell(br ? '살아남은 시간' : '시간', clock(br && R ? F.s.t : game.elapsed)) + (br || !st ? '' : cell('최고 연속 킬', st.best)) + (R && !game.mp ? cell('난이도', R.level.ko) : '') + (game.notes ? cell('전우의 수첩', `${noteCount()}/${PAGES.length}`) : '');
       $('endMore').innerHTML = R ? `<div>${goalHtml(R.goals)}</div><div>${R.fresh.length ? `<div class="hh">새 훈장</div><div class="medals">${R.fresh.map(m => medalHtml(m, true)).join('')}</div>` : ''}</div>` : '';
       if (R) game.last = { title, rank: R.rank, score: R.score, time: game.elapsed, level: R.level.ko }; $('btnRetry').style.display = game.mp ? 'none' : ''; $('btnRetry').classList.toggle('ghost', !$('btnCheckpoint').classList.contains('hidden')); $('btnTell').style.display = game.mp ? 'none' : ''; E.scrollTop = 0; E.classList.remove('hidden');
     },

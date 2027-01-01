@@ -1,5 +1,6 @@
 // Mission 6 "인천 탈환": from an aircraft carrier over the sea in a hovercraft (ASSAULT 1) or by helicopter onto the airport expressway (ASSAULT 3),
 // then both ways meet in Terminal 1. The fighter on the deck can be flown too. Built on the Seoul mission (raids, companions, multiplayer).
+import { noteCount, PAGES } from './notes.js';
 import * as THREE from 'three';
 import { Mortars } from './mortar.js';
 import { Mission3, Core, nap } from './mission3.js';
@@ -211,7 +212,7 @@ export class Mission6 extends Mission4 {
     if (this.laneB()) { const c = this.bObjs[this.bIndex + 1]; return c ? { text: `${ro(c.name.replace(/ *\(.*\)/, ''))} 진격하라`, at: up(V3(c.x, c.z)) } : { text: 'Main Base로 들어가라', at: core.center() }; }
     const c = this.cpObjs && this.cpObjs[this.cpIndex + 1]; return c ? { text: `${ro(c.name.replace(/ *\(.*\)/, ''))} 진격하라`, at: up(V3(c.x, c.z)) } : { text: 'Main Base의 코어를 파괴하라', at: core.center() };
   }
-  status() { const g = this.g, o = this.objective4(), B = this.laneB(), n = B ? this.bObjs.length : this.CPS.length, i = B ? this.bIndex : this.cpIndex; this.objText = o.text; const step = `인천 탈환 ${this.phase >= 2 ? n : Math.min(n, i + 2)}/${n}`, key = step + o.text; if (key === this.lastTxt) return; this.lastTxt = key; g.hud.text(g.hud.el.objStep, step); g.hud.text(g.hud.el.objText, o.text); }
+  status() { const g = this.g, o = this.objective4(), B = this.laneB(), n = B ? this.bObjs.length : this.CPS.length, i = B ? this.bIndex : this.cpIndex; this.objText = o.text; const step = `인천 탈환 ${this.phase >= 2 ? n : Math.min(n, i + 2)}/${n}${g.notes ? ` · 수첩 ${noteCount()}/${PAGES.length}` : ''}`, key = step + o.text; if (key === this.lastTxt) return; this.lastTxt = key; g.hud.text(g.hud.el.objStep, step); g.hud.text(g.hud.el.objText, o.text); }
   planGuide(pos) {
     const G = this.guide, p = this.g.player; G.deep = false; if (p.aboard || p.inJet || this.phase >= 2) { G.pts = []; return; } if (pos.x < -1200) { G.pts = [[pos.x, pos.z], [-1244, 43]]; return; }
     if (this.lane === 'B' && !this.toll && !this.radar && pos.x < 500 && pos.x > 60) { G.route = ROUTE6B; G.pts = [[pos.x, pos.z], [TOLL.x, 55.5]]; return; }

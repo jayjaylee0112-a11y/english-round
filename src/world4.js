@@ -5,7 +5,7 @@ import { toonRamp } from './assets.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { propMat } from './world3.js';
 import { rectPoly, pointInPoly } from './world.js';
-import { FACT4, CPS4, ROUTE4 } from './route4.js';
+import { FACT4, CPS4, ROUTE4, keepOpen } from './route4.js';
 import { SHOP, SignSoup, shopRow, dressSpot, box as sbox } from './shops.js';
 import { roofDress4 } from './deco45.js';
 import { roadDetail, facade, car, carColor } from './street.js';
@@ -54,6 +54,7 @@ function flatSites() {
   // temporary airstrip west of the museum: a long flat band (capsule)
   let hs = 0; for (let k = 0; k <= 10; k++) hs += rawH(STRIP.x, STRIP.z0 + (STRIP.z1 - STRIP.z0) * k / 10) / 11; s.push([STRIP.x, (STRIP.z0 + STRIP.z1) / 2, 42, hs, STRIP]);
   s.push([-270, -402, 70, rawH(-270, -402)]);   // subway station block
+  s.push([503, -1286, 19, 122.45]);   // the upper cable car station (tower4.js) and the place in front of it
   return s;
 }
 // cached on a 2 m lattice (filled lazily, bilinear between corners): everything that asks for the ground gets the same answer, fast
@@ -277,7 +278,7 @@ function* chunkSteps(i, j, skip) {
     bx.poly = b.P; boxes.push(bx);
     if (G && budget.n > 0) shopFronts(S, G, b, kitO, kitZ, topMax - base, around, boxes, budget, top - base);
   }
-  if (G) { if (!SPOTS) routeSpots(); const Rs = rng(i * 31 + j * 977 + 11); for (const [x, z, ux, uz, kind] of SPOTS.get(key) || []) { dressSpot(kind, S, G, x, height4(x, z), z, ux, uz, Rs, boxes, rectBox); yield; } }
+  if (G) { if (!SPOTS) routeSpots(); const Rs = rng(i * 31 + j * 977 + 11); for (const [x, z, ux, uz, kind] of SPOTS.get(key) || []) { if (keepOpen(x, z)) continue; dressSpot(kind, S, G, x, height4(x, z), z, ux, uz, Rs, boxes, rectBox); yield; } }
   // roads as ribbons draped on the terrain
   const up = new THREE.Vector3(0, 1, 0), near = []; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) near.push(...(SEOUL.rByChunk.get(a + ',' + b) || []));
   // free of crossing roads (and, for the pavement, of houses, holes in the ground and things standing there)?
@@ -289,7 +290,7 @@ function* chunkSteps(i, j, skip) {
       S.quad(new THREE.Vector3(x0 - nx, y(x0 - nx, z0 - nz), z0 - nz), new THREE.Vector3(x1 - nx, y(x1 - nx, z1 - nz), z1 - nz), new THREE.Vector3(x1 + nx, y(x1 + nx, z1 + nz), z1 + nz), new THREE.Vector3(x0 + nx, y(x0 + nx, z0 + nz), z0 + nz), w < 0 ? railCol : roadCol, up);
       if (!det && w >= 10 && s % 2 === 0) { const lx = nx / hw * 0.12, lz = nz / hw * 0.12; S.quad(new THREE.Vector3(x0 - lx, y(x0, z0) + 0.02, z0 - lz), new THREE.Vector3(x1 - lx, y(x1, z1) + 0.02, z1 - lz), new THREE.Vector3(x1 + lx, y(x1, z1) + 0.02, z1 + lz), new THREE.Vector3(x0 + lx, y(x0, z0) + 0.02, z0 + lz), lineCol, up); }
       // street lamps along the big roads, both sides
-      if (w >= 9 && s % 5 === 0) for (const side of [-1, 1]) { const lx = x0 + nx * side * (1 + 1.4 / hw), lz = z0 + nz * side * (1 + 1.4 / hw); const m = new THREE.Matrix4().compose(new THREE.Vector3(lx, height4(lx, lz), lz), new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(-nx * side, -nz * side)), new THREE.Vector3(1, 1, 1));
+      if (w >= 9 && s % 5 === 0) for (const side of [-1, 1]) { const lx = x0 + nx * side * (1 + 1.4 / hw), lz = z0 + nz * side * (1 + 1.4 / hw); if (keepOpen(lx, lz)) continue; const m = new THREE.Matrix4().compose(new THREE.Vector3(lx, height4(lx, lz), lz), new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(-nx * side, -nz * side)), new THREE.Vector3(1, 1, 1));
         props.push({ geo: lampPoleG, color: cPole, m }, { geo: lampArmG, color: cPole, m }, { geo: lampHeadG, color: cLamp, m }); }
       // wrecks on the big roads (burnt cars, Seoul buses, orange taxis): cover for street fights
       if (w >= 10 && R() < 0.05 && R() < 0.4) { const t = R(); const cx = x0 + (x1 - x0) * t + (R() - 0.5) * hw * 0.8, cz = z0 + (z1 - z0) * t + (R() - 0.5) * hw * 0.8, cy = height4(cx, cz), ry = Math.atan2(bx2 - ax, bz - az) + (R() - 0.5) * 0.5; const q = new THREE.Quaternion().setFromAxisAngle(up, ry);
@@ -301,7 +302,7 @@ function* chunkSteps(i, j, skip) {
         const c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)); const hx = 0.95 * c + 2.2 * sn, hz = 0.95 * sn + 2.2 * c; { const bx = new THREE.Box3(new THREE.Vector3(cx - hx, cy, cz - hz), new THREE.Vector3(cx + hx, cy + 1.4, cz + hz)); bx.poly = rectPoly(cx, cz, 0.95, 2.2, ry); boxes.push(bx); } } }
   }
   // parked cars, left in the snow along the kerb: cover on both sides, the way itself stays open
-  { const Rc = rng(i * 613 + j * 9176 + 29); let left = 9; for (const [w, ax, az, bx, bz] of SEOUL.rByChunk.get(key) || []) { const L = Math.hypot(bx - ax, bz - az); if (w < 7 || L < 9) continue; yield; const ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = 5; t < L - 4 && left > 0; t += 6.4) for (const g of [-1, 1]) { const r = Rc(), r2 = Rc(); if (r > 0.3) continue; const o = g * (w / 2 - 0.75), x = ax + ux * t - uz * o, z = az + uz * t + ux * o; if (nearRoute(x, z, 4) || !nearRoute(x, z, 45) || !clear(x + ux * 3, z + uz * 3, ux, uz, true) || !clear(x - ux * 3, z - uz * 3, ux, uz, true) || !clear(x, z, ux, uz, true) || boxes.some(b => x > b.min.x - 2.6 && x < b.max.x + 2.6 && z > b.min.z - 2.6 && z < b.max.z + 2.6 && !b.poly)) continue;
+  { const Rc = rng(i * 613 + j * 9176 + 29); let left = 9; for (const [w, ax, az, bx, bz] of SEOUL.rByChunk.get(key) || []) { const L = Math.hypot(bx - ax, bz - az); if (w < 7 || L < 9) continue; yield; const ux = (bx - ax) / L, uz = (bz - az) / L; for (let t = 5; t < L - 4 && left > 0; t += 6.4) for (const g of [-1, 1]) { const r = Rc(), r2 = Rc(); if (r > 0.3) continue; const o = g * (w / 2 - 0.75), x = ax + ux * t - uz * o, z = az + uz * t + ux * o; if (keepOpen(x, z) || nearRoute(x, z, 4) || !nearRoute(x, z, 45) || !clear(x + ux * 3, z + uz * 3, ux, uz, true) || !clear(x - ux * 3, z - uz * 3, ux, uz, true) || !clear(x, z, ux, uz, true) || boxes.some(b => x > b.min.x - 2.6 && x < b.max.x + 2.6 && z > b.min.z - 2.6 && z < b.max.z + 2.6 && !b.poly)) continue;
       let hit = false; for (const b of boxes) if (b.car && Math.hypot(b.car[0] - x, b.car[1] - z) < 5) { hit = true; break; } if (hit) continue;
       const ry = Math.atan2(ux, uz) + (g > 0 ? 0 : Math.PI) + (r2 - 0.5) * 0.12, tall = r2 > 0.68; car(S, height4, x, z, ry, carColor(Rc()), false, tall); left--; const y = height4(x, z), c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry)), hx = 0.9 * c + 2.2 * s, hz = 0.9 * s + 2.2 * c, bb = new THREE.Box3(new THREE.Vector3(x - hx, y - 0.3, z - hz), new THREE.Vector3(x + hx, y + 1.45, z + hz)); bb.poly = rectPoly(x, z, 0.9, 2.2, ry); bb.car = [x, z]; boxes.push(bb); } } }
   // crosswalks and traffic lights at the big intersections
@@ -320,7 +321,7 @@ function* chunkSteps(i, j, skip) {
     const x = x0 + gx + R() * 6, z = z0 + gz + R() * 6; const k = kindAt(x, z); if (k !== 1 && k !== 2) { R(); continue; } if (R() > (k === 2 ? 0.6 : 0.28)) continue; if (Math.abs(x - STRIP.x) < 40 && z < STRIP.z0 + 30 && z > STRIP.z1 - 30) continue; if (x > -236 && x < -212 && z > -410 && z < -394) continue;
     const y = height4(x, z), s = 0.8 + R() * 0.7; const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, s * (0.9 + R() * 0.5), s));
     const kind = k === 2 ? (R() < 0.75 ? TREES.pine : R() < 0.85 ? TREES.broad : TREES.burnt) : (R() < 0.7 ? TREES.broad : R() < 0.5 ? TREES.burnt : TREES.pine);
-    m.multiply(new THREE.Matrix4().makeRotationY(R() * 6.28)); for (const [g, c] of kind) props.push({ geo: g, color: new THREE.Color(c), m }); nt++;
+    m.multiply(new THREE.Matrix4().makeRotationY(R() * 6.28)); if (!keepOpen(x, z)) for (const [g, c] of kind) props.push({ geo: g, color: new THREE.Color(c), m }); nt++;
   }
   const group = new THREE.Group(); let np = 0; for (const q of props) { S.prop(q.geo, q.color, q.m); if (++np % 40 === 0) yield; } yield;
   const g1 = S.geo(); if (g1) group.add(new THREE.Mesh(g1, propMat)); yield;
@@ -491,9 +492,9 @@ export function landmarkSkip() {
 }
 export function duskSky(scene) {
   const g = new THREE.SphereGeometry(900, 24, 12); const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x1b2536) }, mid: { value: new THREE.Color(0x4b566b) }, hor: { value: new THREE.Color(0x8d93a3) }, dim: { value: 1 }, flash: { value: 0 }, fdir: { value: new THREE.Vector3(0, 0, -1) } },
+    uniforms: { top: { value: new THREE.Color(0x1b2536) }, mid: { value: new THREE.Color(0x4b566b) }, hor: { value: new THREE.Color(0x8d93a3) }, dim: { value: 1 }, flash: { value: 0 }, haze: { value: new THREE.Vector4() }, fdir: { value: new THREE.Vector3(0, 0, -1) } },
     vertexShader: 'varying vec3 vp; void main(){ vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 fdir; uniform float dim; uniform float flash; varying vec3 vp; void main(){ vec3 d = normalize(vp); float y = d.y; vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, y)); c = mix(c, top, smoothstep(0.18, 0.7, y)); float glow = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.05, 0.8)))), 6.0); c += vec3(0.30, 0.20, 0.14) * glow; /* guns behind the horizon (juice.js) */ if (flash > 0.0) c += vec3(0.75, 0.45, 0.22) * flash * pow(max(0.0, dot(d, fdir)), 26.0) * smoothstep(0.34, 0.0, abs(y)); gl_FragColor = vec4(c * dim, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 fdir; uniform vec4 haze; uniform float dim; uniform float flash; varying vec3 vp; void main(){ vec3 d = normalize(vp); float y = d.y; vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, y)); c = mix(c, top, smoothstep(0.18, 0.7, y)); float glow = pow(max(0.0, dot(d, normalize(vec3(-0.6, 0.05, 0.8)))), 6.0); c += vec3(0.30, 0.20, 0.14) * glow; /* guns behind the horizon (juice.js) */ if (flash > 0.0) c += vec3(0.75, 0.45, 0.22) * flash * pow(max(0.0, dot(d, fdir)), 26.0) * smoothstep(0.34, 0.0, abs(y)); gl_FragColor = vec4(c * dim, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, haze.rgb, haze.a); }' });
   m.userData.outlineParameters = { visible: false }; const s = new THREE.Mesh(g, m); s.renderOrder = -1; s.frustumCulled = false; scene.add(s); return s;
 }
 // debug: kit-built buildings with a collapsed middle (used by the test harness)

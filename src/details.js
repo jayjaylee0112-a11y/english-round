@@ -122,15 +122,21 @@ export function buildDetails(scene, colliders) {
     out.update = dt => { for (const k of cabins) { k.t = (k.t + dt * 0.012) % 2; const u = k.t < 1 ? k.t : 2 - k.t; const p = ta.clone().lerp(tb, u); p.y -= Math.sin(u * Math.PI) * 6; k.c.position.set(p.x + Math.cos(ry) * k.side, p.y, p.z - Math.sin(ry) * k.side); } };
   }
 
-  // ---------- the two rides: cable up Namsan, zipline down to City Hall Station ----------
+  // ---------- the two rides: cable cars up Namsan and down to Sejong-daero ----------
+  out.rides = zipPts().map(({ P }, k) => { const C = new VS(), red = k ? 0x1d5fa8 : 0xd2492e, dk = 0x24313d; /* floor, waist-high sides, posts, roof, arm: the windows are open, so you can shoot out */
+    C.box(0, -3.1, 0, 2.9, 0.1, 4, 0x6a6e74); for (const s of [-1, 1]) { C.box(s * 1.42, -3.1, 0, 0.07, 0.95, 4, red); C.box(0, -3.1, s * 1.97, 2.9, 0.95, 0.07, red); C.box(s * 1.42, -2.16, 0, 0.1, 0.06, 4, 0xe9e4d8); C.box(0, -2.16, s * 1.97, 2.9, 0.06, 0.1, 0xe9e4d8); for (const q of [-1, 1]) C.box(s * 1.4, -2.15, q * 1.95, 0.11, 1.35, 0.11, dk); }
+    C.box(0, -0.82, 0, 3.05, 0.16, 4.15, 0xe9e4d8); C.box(0, -0.66, 0, 2.2, 0.1, 3, red); C.box(0, -0.58, 0, 0.16, 0.62, 0.5, dk); C.box(0, 0, 0, 0.2, 0.14, 1.5, dk);
+    const m = C.mesh(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp })); m.rotation.y = Math.atan2(P[1].x - P[0].x, P[1].z - P[0].z); m.position.copy(P[0]); m.name = 'car' + k; m.userData.home = { p: P[0].clone(), ry: m.rotation.y }; scene.add(m); return m; });
+  // the car you ride; otherwise it waits at its station
+  out.carry = (k, at, ry) => out.rides.forEach((m, i) => { const h = m.userData.home; if (i === k) { m.position.copy(at); m.rotation.y = ry; } else if (m.position.x !== h.p.x) { m.position.copy(h.p); m.rotation.y = h.ry; } });
   zipPts().forEach(({ P }, k) => {
     for (let i = 1; i < P.length; i++) { const d = P[i].clone().sub(P[i - 1]), len = d.length(); S.geo(new THREE.CylinderGeometry(0.03, 0.03, len, 4), new THREE.Matrix4().compose(P[i].clone().add(P[i - 1]).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()), V(1, 1, 1)), 0x1c1c1e); }
     P.forEach((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], ry = Math.atan2(b.x - a.x, b.z - a.z), gy = height4(p.x, p.z), h = p.y - gy, w = 2 + h * 0.03, t = 0.38 + h * 0.008;   // a portal frame at every support
       for (const o of [-w, w]) { const x = p.x + Math.cos(ry) * o, z = p.z - Math.sin(ry) * o; S.box(x, gy - 1.5, z, t, h + 2.3, t, 0xc4281e); if (h > 20) colliders.push(new THREE.Box3(V(x - t, gy - 1, z - t), V(x + t, gy + h, z + t))); }
       S.box(p.x, p.y + 0.35, p.z, w * 2 + 1, 0.45, 0.45, 0xe9e4d8, ry); if (h > 20) for (let y = 9; y < h - 4; y += 11) S.box(p.x, gy + y, p.z, w * 2, 0.22, 0.22, 0x8f959c, ry); });
     const a = P[0], ry = Math.atan2(P[1].x - a.x, P[1].z - a.z), ga = height4(a.x, a.z); S.box(a.x, ga, a.z, 6, 0.25, 5, 0x7a5534, ry);
-    const t = tex(1024, 256, k ? '#c4281e' : '#1d5fa8', (c, w) => { c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = FONT(92); c.fillText(k ? '집라인  ZIPLINE' : '남산 케이블  CABLE', w / 2, 92); c.font = FONT(46, 700); c.fillText(k ? '→ 세종대로 Sejong-daero · Z 키로 탑승' : '↑ N서울타워 Seoul Tower · Z 키로 탑승', w / 2, 190); });
-    for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshBasicMaterial({ map: t })); m.position.set(a.x - Math.sin(ry) * 0.3 * s, ga + 4.2, a.z - Math.cos(ry) * 0.3 * s); m.rotation.y = ry + (s > 0 ? Math.PI : 0); m.userData.outlineParameters = { visible: false }; scene.add(m); } });
+    const t = tex(1024, 256, k ? '#1d5fa8' : '#c4281e', (c, w) => { c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = FONT(76); c.fillText(k ? '도심 케이블카  CABLE CAR' : '남산 케이블카  CABLE CAR', w / 2, 92); c.font = FONT(46, 700); c.fillText(k ? '→ 세종대로 Sejong-daero · Z 키로 탑승' : '↑ N서울타워 Seoul Tower · Z 키로 탑승', w / 2, 190); });
+    for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshBasicMaterial({ map: t })); m.position.set(a.x - Math.sin(ry) * 0.3 * s, ga + 4.95, a.z - Math.cos(ry) * 0.3 * s); m.rotation.y = ry + (s > 0 ? Math.PI : 0); m.userData.outlineParameters = { visible: false }; scene.add(m); } });
 
   // ---------- N Seoul Tower plaza: love-lock fence and souvenir stalls ----------
   { let sd = 77; const Rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); const LK = [0xd23a2a, 0xffc83a, 0x2f6fc0, 0x3a9a55, 0xe85a9a, 0xe9e4d8, 0xd98a1a]; const cx = 549, cz = -1292;

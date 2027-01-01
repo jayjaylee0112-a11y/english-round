@@ -32,7 +32,11 @@ void main() { vU = vec2( ( position.x + 0.5 + pB.z ) / ${n}.0, position.y + 0.5 
 void main() { gl_FragColor = texture2D( map, vU ); gl_FragColor.a *= vO.x;
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
+vec4 pc = gl_FragColor;
 #include <fog_fragment>
+#ifdef USE_FOG
+if ( fogColor.r > 2.0 && vO.y > 0.5 ) gl_FragColor = pc;
+#endif
 gl_FragColor.rgb *= gl_FragColor.a; gl_FragColor.a *= 1.0 - vO.y; }` });
     m.userData.outlineParameters = { visible: false }; const o = this.o = new THREE.Mesh(g, m); o.name = 'puffs'; o.frustumCulled = false; o.renderOrder = 5; o.visible = false; scene.add(o); this.order = [];
   }
