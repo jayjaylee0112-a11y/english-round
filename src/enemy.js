@@ -99,7 +99,7 @@ export class Enemy extends Soldier {
     this.rifle.visible = true; this.lodParts = null; this.parts = null; this.poseN = 1;
     this.cfg = cfg; this.team = cfg.team || 'enemy'; this.pos.copy(pos); this.yaw = yaw; this.root.position.copy(pos); this.root.rotation.y = yaw; this.root.visible = true;
     Object.assign(this, { hp: 100, dead: false, state: 'idle', alert: false, t: 0, stateT: 0, cover: null, burst: 0, fireCd: 0, lastSeen: null, flinch: 0, pitch: 0, grenadeCd: 6 + Math.random() * 6,
-      dropT: 0, active: true, T: null, retarget: 0, drop: null, deadT: 0, seeT: 0, seeFor: null, seeCache: false, sleep: false, lite: false, lag: false, lagT: 0, held: false, squadMate: false, maxHp: undefined, roofY: undefined, popup: false, aboard: false, ride: null, lastHitT: 0, dashT: 0, sideT: 0, stuckT: 0, followT: 0, thrown: false, wave: false, wvn: undefined, idleT: null });
+      dropT: 0, active: true, T: null, retarget: 0, drop: null, deadT: 0, seeT: 0, seeFor: null, seeCache: false, sleep: false, lite: false, lag: false, lagT: 0, held: false, squadMate: false, maxHp: undefined, roofY: undefined, popup: false, cried: false, aboard: false, ride: null, lastHitT: 0, dashT: 0, sideT: 0, stuckT: 0, followT: 0, thrown: false, wave: false, wvn: undefined, idleT: null });
     this.riseT = 0; this.model.position.y = 0; this.vel.set(0, 0, 0); this.mixer.stopAllAction(); this.cur = null; this.play('Idle', { fade: 0 }); this.mixer.setTime(Math.random() * 3);
     return this;
   }
@@ -209,7 +209,7 @@ export class Enemy extends Soldier {
     game.fx.muzzle(m, 0.9); if (Math.random() < 0.5) game.fx.tracer(m, m.clone().addScaledVector(dir, len));
     const pan = Math.max(-1, Math.min(1, game.player.rightVec().dot(tmpA.copy(this.pos).sub(game.player.pos).normalize())));
     const hd = m.distanceTo(game.player.pos); if (this.team === 'enemy') sfx.ak(hd, pan); else sfx.m4far(hd, pan);
-    if (hit) { const killed = pl.damage(this.cfg.damage * (pl.isUnit ? (this.team === 'enemy' ? game.mission.nkVsUnit : game.mission.rokVsUnit) || 1.7 : 1), this.pos, game); if (killed && pl.isUnit && game.onUnitKilled) game.onUnitKilled(pl, this); }
+    if (hit) { const killed = pl.damage(this.cfg.damage * (!pl.isUnit && this.team === 'enemy' ? game.mission.gunK : 1) * (pl.isUnit ? (this.team === 'enemy' ? game.mission.nkVsUnit : game.mission.rokVsUnit) || 1.7 : 1), this.pos, game); if (killed && pl.isUnit && game.onUnitKilled) game.onUnitKilled(pl, this); }
     else if (pl === game.player && los && dist < 40 && Math.random() < 0.3) sfx.whiz(pan);
   }
   // multiplayer puppet: follow the host's snapshot (position, facing, animation, firing)

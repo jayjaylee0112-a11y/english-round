@@ -182,7 +182,7 @@ export class MP {
     const g = this.game, p = g.player; if (!ev) return;
     if (ev.t === 'd') { if (ev.by || ev.bn) g.mission.lastHit = { id: ev.by || '', name: ev.bn || '', t: g.elapsed }; if (p.alive && !(g.intro && g.intro.active && !g.intro.base)) p.damage(ev.n, new THREE.Vector3(ev.x, ev.y, ev.z), g); }
     else if (ev.t === 'pk') { p.kills++; if (g.mission.fun7) g.mission.fun7.kill(); g.hud.hitmarker(true, false); sfx.kill(); g.hud.banner('처치!', String(ev.n).replace(/[<>&]/g, '')); }
-    else if (ev.t === 'k') { const e = this.puppets.get(ev.id); p.kills++; if (g.mission.fun7) g.mission.fun7.kill(); g.hud.hitmarker(true, !!ev.h); sfx.kill(); g.hud.kill(e ? e.name : '북한군', !!ev.h); }
+    else if (ev.t === 'k') { const e = this.puppets.get(ev.id); p.kills++; if (g.mission.fun7) g.mission.fun7.kill(); g.hud.hitmarker(true, !!ev.h); sfx.kill(); g.hud.kill(e ? e.name : '북한군', !!ev.h); if (e) g.inserts.fallen(e.pos); }
     else if (ev.t === 'kv') { const v = g.vehicles[ev.i]; p.kills++; g.hud.kill(v ? v.name : '적 차량', false, 'player', true); }
   }
   watchCells(p) { // subscribe to the cells around me, drop the ones I left

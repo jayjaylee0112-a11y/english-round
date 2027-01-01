@@ -177,7 +177,7 @@ export class Mission6 extends Mission4 {
   tollUpdate(dt, F) {
     const g = this.g; if (this.toll || this.done) return; const near = F.some(p => Math.hypot(p.x - TOLL.x, p.z - TOLL.z) < 30 && p.y < 20); this.tollNear = near; if (!near) return; if (this.tollT === TOLL.s) { g.hud.banner('신공항 톨게이트', `북한군 검문소다 — ${TOLL.s}초 동안 버텨서 점령하라`); sfx.objective(); } this.tollT -= dt;
     if ((this.tollW -= dt) <= 0) { this.tollW = rnd(5, 7); let made = 0; for (let k = 0; k < 20 && made < 7; k++) { const x = TOLL.x - rnd(48, 80), z = rnd(34, 82); if (this.insideBuilding(x, z)) continue; made++; const e = this.unit('nk', x, z, W0, { name: '북한군 검문소 병력', goal: V3(TOLL.x + rnd(-10, 10), TOLL.z + rnd(-8, 8)), alertAlways: true, accuracy: 0.45, damage: 6, runSpeed: 5 }); e.hp = 75; g.enemies.push(e); g.scene.add(e.root); e.sleep = false; } }
-    if (this.tollT <= 0) { this.toll = true; g.hud.banner('톨게이트 점령!', '터미널 코어의 보호막이 꺼졌다 — Main Base로 진격!'); sfx.objective(); g.player.shields = 3; }
+    if (this.tollT <= 0) { this.toll = true; g.hud.banner('톨게이트 점령!', '터미널 코어의 보호막이 꺼졌다 — Main Base로 진격!'); sfx.objective(); g.player.shields = 3; g.player.takeInsert(3); }
   }
   // the rest of ASSAULT 3: Korean soldiers running down the expressway behind you
   roadSquad(at) {

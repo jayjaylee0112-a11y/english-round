@@ -1,5 +1,6 @@
 // Map 7 "전갈부대: 훈련": everybody for himself, or two teams. Jump out of a North Korean helicopter wherever you like (Space) with a pistol, look for guns and potions, stay inside the shrinking zone, be the last one.
 // Alone you play against bots. In a room the host watches and runs bots, zone and the list of what is taken; players hit each other through the host.
+import { ceramicGeometry } from './ceramic.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Mission3, nap } from './mission3.js';
@@ -69,8 +70,9 @@ export class Drop7 {
 for (const k of ['updateFall', 'openChute', 'setOverlay', 'hint', 'alt']) Drop7.prototype[k] = Intro.prototype[k];
 
 // ---------- things to pick up ----------
-const KINDS = { ammo: ['탄약', 0xe0b93c], hp: ['브로멜라인 물약', 0xff4a4a], speed: ['베타알라닌 물약', 0x3fb4ff], glow: ['루테인 + 물약', 0xffd21f], nade: ['수류탄', 0x7fae52], shield: ['방패', 0x9fb4c8] };
+const KINDS = { ammo: ['탄약', 0xe0b93c], hp: ['브로멜라인 물약', 0xff4a4a], speed: ['베타알라닌 물약', 0x3fb4ff], glow: ['루테인 + 물약', 0xffd21f], nade: ['수류탄', 0x7fae52], shield: ['방패', 0x9fb4c8], plate: ['세라믹 인서트', 0x6fd0ff] };
 const GEO = {}; function itemGeo(kind) {
+  if (kind === 'plate' && !GEO.plate) GEO.plate = ceramicGeometry(true).clone().scale(0.0125, 0.0125, 0.0125).rotateX(-0.35).translate(0, 0.2, 0);
   if (GEO[kind]) return GEO[kind]; const L = [], add = (g, hex, x, y, z) => { g = g.index ? g.toNonIndexed() : g; g.translate(x, y, z); g.deleteAttribute('uv'); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); L.push(g); }, C = KINDS[kind][1];
   if (kind === 'ammo') { add(new THREE.BoxGeometry(0.52, 0.3, 0.32), 0x4d5637, 0, 0.15, 0); add(new THREE.BoxGeometry(0.54, 0.06, 0.34), C, 0, 0.24, 0); add(new THREE.BoxGeometry(0.2, 0.05, 0.05), 0x2c2f22, 0, 0.34, 0); for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 6), 0xd9a441, -0.15 + i * 0.1, 0.36, 0.1); }
   else if (kind === 'nade') { add(new THREE.SphereGeometry(0.12, 10, 7), 0x46572f, 0, 0.14, 0); add(new THREE.CylinderGeometry(0.04, 0.05, 0.1, 8), 0x33363a, 0, 0.28, 0); add(new THREE.BoxGeometry(0.03, 0.16, 0.06), 0x8c8f94, 0.06, 0.25, 0); }
@@ -78,7 +80,7 @@ const GEO = {}; function itemGeo(kind) {
   else { add(new THREE.CylinderGeometry(0.1, 0.12, 0.05, 12), 0x2b2f35, 0, 0.03, 0); add(new THREE.CylinderGeometry(0.115, 0.115, 0.2, 12), C, 0, 0.15, 0); add(new THREE.CylinderGeometry(0.045, 0.115, 0.09, 12), C, 0, 0.295, 0); add(new THREE.CylinderGeometry(0.045, 0.045, 0.07, 10), 0xdfe6ea, 0, 0.37, 0); add(new THREE.CylinderGeometry(0.055, 0.055, 0.045, 10), 0x33363a, 0, 0.42, 0); add(new THREE.BoxGeometry(0.035, 0.12, 0.012), 0xffffff, 0, 0.15, 0.116); if (kind !== 'speed') add(new THREE.BoxGeometry(0.12, 0.035, 0.012), 0xffffff, 0, 0.15, 0.116); }
   return GEO[kind] = mergeGeometries(L);
 }
-const GUNS = [['m4', 20], ['ak', 20], ['ar15', 7], ['k13', 7], ['m249', 4], ['amr', 7], ['rpg', 7], ['arinf', 1]], BEST = [['m4', 14], ['ak', 14], ['ar15', 10], ['k13', 9], ['m249', 7], ['amr', 9], ['rpg', 9], ['arinf', 5]], STUFF = [['ammo', 38], ['hp', 22], ['speed', 13], ['glow', 11], ['nade', 9], ['shield', 6]], TYPES = ['m4', 'ak', 'ar15', 'k13', 'm249', 'amr', 'rpg', 'arinf', 'magnum', 'ci789'];
+const GUNS = [['m4', 20], ['ak', 20], ['ar15', 7], ['k13', 7], ['m249', 4], ['amr', 7], ['rpg', 7], ['arinf', 1]], BEST = [['m4', 14], ['ak', 14], ['ar15', 10], ['k13', 9], ['m249', 7], ['amr', 9], ['rpg', 9], ['arinf', 5]], STUFF = [['ammo', 38], ['hp', 22], ['speed', 13], ['glow', 11], ['nade', 9], ['shield', 6], ['plate', 30]], TYPES = ['m4', 'ak', 'ar15', 'k13', 'm249', 'amr', 'rpg', 'arinf', 'magnum', 'ci789'];
 const key = c => document.body.classList.contains('touch') ? '' : ` (${c})`;   // phones have buttons, no letters
 const pick = (T, R) => { let q = R() * T.reduce((a, b) => a + b[1], 0); for (const [k, w] of T) if ((q -= w) < 0) return k; return T[0][0]; };
 
@@ -130,6 +132,7 @@ export class Mission7 extends Mission3 {
   climbMove(p, dt, inp) { const L = p.climb, k = Math.min(1, dt * 10); p.sprint = p.crouch = false; p.speed2d = 0; p.pos.x += (L.x - p.pos.x) * k; p.pos.z += (L.z - p.pos.z) * k; p.vy = 0; p.y += inp.mz * 4.2 * (p.boost || 1) * dt; const off = y => { p.climb = null; p.y = y; p.vel.set(0, 0, 0); if (y === L.top) { if (L.tx !== undefined) { p.pos.x = L.tx; p.pos.z = L.tz; } this.refresh(true); } }; if (p.y >= L.top) { p.y = L.top; this.topT = (this.topT || 0) + dt; if (this.topT > 0.6 || !inp.mz) { this.topT = 0; off(L.top); } } /* a moment on the last rung: with W still held nobody runs over the edge */ else if (p.y <= L.base) { p.y = L.base; if (inp.mz < 0 || inp.interact) off(L.base); } /* standing on the lowest rung is still holding on */ else if (inp.interact) { const y = Math.abs(p.y - L.mid) < 1.3 ? L.mid : p.y < L.base + 1.3 ? L.base : -1; if (y >= 0) off(y); else this.g.hud.toast('여기서는 내릴 수 없다'); } p.pos.y = p.y; p.airborne = false; inp.interact = false; }
   big() { this.el.classList.toggle('big'); this.mapT = 0; }
   get playerDmg() { return 0.9; }
+  get gunK() { return 2.2; }
   clientSetup() {}
   drink(k) {
     const g = this.g, p = g.player; if (!p.alive || g.state !== 'play' || (g.intro && g.intro.active)) return; if (!this.bag[k]) { g.hud.toast(KINDS[k][0] + '이 없어요 — 건물 안에서 찾아라'); return; }
@@ -171,7 +174,7 @@ export class Mission7 extends Mission3 {
   takeDrop(d) { const n = this.drops.length; super.takeDrop(d); if (this.drops.length < n) this.took(d.lid); }
   itemStep() {
     const g = this.g, p = g.player; if (!p.alive || p.inVehicle || g.intro.active) return;
-    for (let i = this.items.length - 1; i >= 0; i--) { const q = this.items[i]; if (Math.abs(q.x - p.pos.x) > 1.3 || Math.abs(q.z - p.pos.z) > 1.3 || Math.abs(q.y - p.pos.y) > 1.8) continue; if (q.kind === 'ammo') { this.refill(0, 1); p.saveCur(); for (const w of p.inv) if (w && w.type !== 'rpg') w.reserve = Math.min(WEAPONS[w.type].maxRes, w.reserve + WEAPONS[w.type].mag * 2); p.loadCur(); g.hud.toast('탄약을 챙겼다'); } else if (q.kind === 'nade') { if (p.grenades >= 5) continue; p.grenades++; g.hud.toast('수류탄 +1' + key('G')); } else if (q.kind === 'shield') { p.shields++; g.hud.toast('방패 +1' + key('V')); } else { if (this.bag[q.kind] >= 6) continue; this.bag[q.kind]++; g.hud.toast(`${KINDS[q.kind][0]} +1${key({ hp: 'U', speed: 'I', glow: 'O' }[q.kind])}`); }
+    for (let i = this.items.length - 1; i >= 0; i--) { const q = this.items[i]; if (Math.abs(q.x - p.pos.x) > 1.3 || Math.abs(q.z - p.pos.z) > 1.3 || Math.abs(q.y - p.pos.y) > 1.8) continue; if (q.kind === 'ammo') { this.refill(0, 1); p.saveCur(); for (const w of p.inv) if (w && w.type !== 'rpg') w.reserve = Math.min(WEAPONS[w.type].maxRes, w.reserve + WEAPONS[w.type].mag * 2); p.loadCur(); g.hud.toast('탄약을 챙겼다'); } else if (q.kind === 'nade') { if (p.grenades >= 5) continue; p.grenades++; g.hud.toast('수류탄 +1' + key('G')); } else if (q.kind === 'plate') { if (!p.takeInsert(1)) continue; g.hud.toast('세라믹 인서트 +1' + key('Q')); } else if (q.kind === 'shield') { p.shields++; g.hud.toast('방패 +1' + key('V')); } else { if (this.bag[q.kind] >= 6) continue; this.bag[q.kind]++; g.hud.toast(`${KINDS[q.kind][0]} +1${key({ hp: 'U', speed: 'I', glow: 'O' }[q.kind])}`); }
       sfx.pickup(); this.items.splice(i, 1); g.scene.remove(q.o); this.took(q.lid); }
   }
   addEnemyDrop(rifle) { this.g.scene.remove(rifle); }

@@ -85,6 +85,7 @@ export class Mission {
     this.nextPhase();
   }
 
+  get gunK() { return { 4: 3, 5: 2.8, 6: 2.8 }[this.g.map] || 1; }   // North Korean rifles hit this much harder since players wear ceramic inserts (v67): measured, so that a game with inserts is about as deadly as one without them was
   makePickup(p) {
     const grp = new THREE.Group(); const y = p.y !== undefined ? p.y : heightAt(p.x, p.z);
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 0.7), toon(p.kind === 'rpg' ? 0x4b5a36 : 0x5a5a3a)); box.position.y = 0.3; grp.add(box);
@@ -150,7 +151,7 @@ export class Mission {
           const slot = p.addItem({ type: 'rpg', mag: 1, reserve: 3 }, true);
           if (slot < 0) { g.hud.toast('인벤토리가 가득 찼어요 — X 키로 무기를 버리세요'); k.cd = 2; continue; }
           k.taken = true; g.scene.remove(k.group); g.hud.banner('RPG-7 획득', `${slot + 1}번 칸에 저장 — 숫자 키로 무기 전환`);
-        } else { k.cd = 25; this.refill(90, 2); p.grenades = Math.min(4, p.grenades + 2); p.shields = 3; g.hud.toast('탄약 보급 · 방패 3개 충전 (V)'); }
+        } else { k.cd = 25; this.refill(90, 2); p.grenades = Math.min(4, p.grenades + 2); p.shields = 3; p.takeInsert(3); g.hud.toast('탄약 보급 · 방패 3개 (V) · 세라믹 인서트 (Q)'); }
         sfx.pickup();
       }
     }
@@ -265,7 +266,7 @@ export class Mission {
     for (const r of g.rockets) g.scene.remove(r.mesh); g.rockets = [];
     for (const gr of g.grenades) g.scene.remove(gr.mesh); g.grenades = [];
     Object.assign(p, { hp: 100, alive: true, reloading: 0, rpgReload: 0, vy: 0, grenades: Math.max(p.grenades, 2) });
-    this.refill(0, 0, 120);
+    this.refill(0, 0, 120); p.rearm();
     p.pos.copy(cp.pos); p.y = cp.y; p.yaw = cp.yaw; p.pitch = 0; p.vel.set(0, 0, 0);
     // enemies that pushed close to the checkpoint fall back a little
     for (const e of g.enemies) if (!e.dead && e.pos.distanceTo(cp.pos) < 14) { e.state = 'seekCover'; e.cover = null; }

@@ -34,6 +34,8 @@ import { Civilians, loadCivs } from './civ.js';
 import { Story } from './story.js';
 import { buildBlocks, inBlock } from './tower4.js';
 import { Storm } from './storm.js';
+import { Cries } from './cry.js';
+import { Inserts } from './ceramic.js';
 import { Notes, allNotes, lastPage } from './notes.js';
 import { underStation, STATION } from './station.js';
 import { propMat } from './world3.js';
@@ -162,7 +164,7 @@ class Game {
     if (M3 || M5 || M6) { const seen = new Set(); this.tplNk.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); this.nkMats.push(m); m.defines = { ...(m.defines || {}), NVG_HOT: '' }; m.needsUpdate = true; } }); }
     if (Soldier.crowd) for (const t of [this.tplNk, this.tplAlly, this.map === 7 ? null : this.tplUs]) if (t) Soldier.crowd.prepare(t, [Soldier.nearGeo, Soldier.farGeo, Soldier.fineGeo]);
     this.fogDay = this.scene.fog ? this.scene.fog.color.clone() : null; if (this.map >= 3) this.player.vmScene.fog = new THREE.Fog(0, 900, 1800);
-    if (this.map >= 4) this.juice = new Juice(this); if (M4 || M6) { this.notes = new Notes(this); const L = M4 ? this.landmarkBoxes : this.icnBoxes; L.push(...this.notes.boxes); this.colliders.push(...this.notes.boxes); this.storm = new Storm(this); } this.resetLevel(); await this.prewarm(); if (!TEST) await this.warmHud(); this.menu3 = new MenuScene(this); this.menu3.fade = $('mFade'); if (!TEST || /[?&]menu/.test(location.search)) this.menu3.begin();
+    this.cries = new Cries(this); this.inserts = new Inserts(this); if (this.map >= 4) this.juice = new Juice(this); if (M4 || M6) { this.notes = new Notes(this); const L = M4 ? this.landmarkBoxes : this.icnBoxes; L.push(...this.notes.boxes); this.colliders.push(...this.notes.boxes); this.storm = new Storm(this); } this.resetLevel(); await this.prewarm(); if (!TEST) await this.warmHud(); this.menu3 = new MenuScene(this); this.menu3.fade = $('mFade'); if (!TEST || /[?&]menu/.test(location.search)) this.menu3.begin();
     this.state = 'menu'; ui.show(); if (TEST) $('loading').classList.add('hidden'); else { $('loading').classList.add('gone'); setTimeout(() => $('loading').classList.add('hidden'), 950); }
   }
   // every shader, picture and mesh of the first minutes goes to the graphics card while the loading screen is still up. It used to happen in the middle of the fight (freezes of 0.1 to 0.3 s)
@@ -202,7 +204,7 @@ class Game {
   // delayed ending that belongs to this round only: restarting (or respawning) in the meantime cancels it
   later(fn, ms) { const n = this.round || 0; setTimeout(() => { if ((this.round || 0) === n) fn(); }, ms); }
   resetLevel() { this.round = (this.round || 0) + 1; this.fellAt = ''; this.fell = 0; if (this.strike) this.strike.reset();
-    for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = []; for (const s of [...this.shields]) this.dropShield(s); setJet(0); setWind(0); setEngine(0); this.daze = 0; if (this.whiteEl) this.whiteEl.style.display = 'none'; this.streak = 0; this.slowT = 0; if (this.storm) this.storm.reset(); this.dark = 0; if (this.story) this.story.reset();
+    for (const g of this.grenades) this.scene.remove(g.mesh); this.grenades = []; for (const s of [...this.shields]) this.dropShield(s); setJet(0); setWind(0); setEngine(0); this.daze = 0; if (this.whiteEl) this.whiteEl.style.display = 'none'; this.streak = 0; this.slowT = 0; if (this.storm) this.storm.reset(); if (this.cries) { this.cries.reset(); this.inserts.reset(); } this.dark = 0; if (this.sky && this.sky.material.uniforms.haze) this.sky.material.uniforms.haze.value.set(0, 0, 0, 0); if (this.story) this.story.reset();
     if (this.player.inVehicle) this.player.exitVehicle(false);
     if (this.player.inJet) { this.player.inJet.pilot = null; this.player.inJet = null; }
     for (const c of this.covers) c.taken = null;
@@ -278,11 +280,11 @@ class Game {
   }
   pause() { if (this.state !== 'play') return; if (this.mp) { this.menuOpen = true; input.unlock(); ui.pause(true); return; }   // the war goes on without you: only the controls stop
     this.state = 'pause'; input.unlock(); setJet(0); setWind(0); setEngine(0); stopVoice(); setRotor(0); if (this.intro && this.intro.cine) this.intro.cine.pause(); if (this.film) this.film.pause(); ui.pause(true); }
-  onKill(en, head, by = 'player') { this.hud.kill(en.name, head, by); if (by === 'player') this.mission.br ? this.mission.fun7.kill() : this.killStreak(en); if (by === 'player' || by === 'tank') this.feats.kill(en, by); }
+  onKill(en, head, by = 'player') { if ((by === 'player' || by === 'tank') && en && en.pos && en.isUnit) this.inserts.fallen(en.pos, this.mission.br ? 0.6 : 0.2); this.hud.kill(en.name, head, by); if (by === 'player') this.mission.br ? this.mission.fun7.kill() : this.killStreak(en); if (by === 'player' || by === 'tank') this.feats.kill(en, by); }
   // quick kills in a row are rewarded: ammo, a grenade, fresh shields
   killStreak(en) {
     const t = this.elapsed; this.streak = t - (this.streakT ?? -99) < 5 ? (this.streak || 0) + 1 : 1; this.streakT = t; const p = this.player, n = this.streak;
-    if (n === 3) { if (p.wdef && p.weapon !== 'rpg') p.reserve += p.wdef.mag; this.hud.toast('3연속 처치! 탄약 +' + (p.wdef ? p.wdef.mag : 0)); sfx.kill(); } else if (n === 6) { p.grenades++; this.hud.toast('6연속 처치! 수류탄 +1'); sfx.kill(); } else if (n === 10) { p.shields = 3; this.hud.banner('10연속 처치!', '방패 3개 보충 · UNSTOPPABLE'); sfx.objective(); } else if (n === 15 && this.strike) { this.strike.n = 14; this.hud.toast('15연속 처치! 공중 지원 즉시 충전 — Y'); sfx.objective(); } else if (n === 25) { p.grenades = Math.max(4, p.grenades + 2); p.hp = 100; this.hud.banner('25연속 처치!', '체력 회복 · 수류탄 보충 — 쓰나미 브레이커'); sfx.objective(); }
+    if (n === 3) { if (p.wdef && p.weapon !== 'rpg') p.reserve += p.wdef.mag; this.hud.toast('3연속 처치! 탄약 +' + (p.wdef ? p.wdef.mag : 0)); sfx.kill(); } else if (n === 6) { p.grenades++; p.takeInsert(1); this.hud.toast('6연속 처치! 수류탄 +1 · 세라믹 인서트 +1'); sfx.kill(); } else if (n === 10) { p.shields = 3; this.hud.banner('10연속 처치!', '방패 3개 보충 · UNSTOPPABLE'); sfx.objective(); } else if (n === 15 && this.strike) { this.strike.n = 14; this.hud.toast('15연속 처치! 공중 지원 즉시 충전 — Y'); sfx.objective(); } else if (n === 25) { p.grenades = Math.max(4, p.grenades + 2); p.hp = 100; this.hud.banner('25연속 처치!', '체력 회복 · 수류탄 보충 — 쓰나미 브레이커'); sfx.objective(); }
   }
   panOf(q) { const p = this.player; const a = Math.atan2(-(q.x - p.pos.x), -(q.z - p.pos.z)) - p.yaw; return -Math.sin(a) * 0.8; }
   ambience(dt) {
@@ -412,6 +414,7 @@ class Game {
     if (this.details && this.details.update) this.details.update(dt);
     { const loud = !!(this.player && this.player.inJet) || !!(this.intro && this.intro.active); if (this.wasLoud && !loud) { setWind(0); setJet(0); } this.wasLoud = loud; }  // never leave wind/engine sound running
     if (this.story && (this.state === 'play' || (this.state === 'end' && this.mission.won && (this.map === 4 || this.map === 6)))) this.story.update(dt);   // the last words are spoken over the result screen
+    this.cries.update(dt); if (this.state === 'play') this.inserts.update(dt);   // charging crowds, armour plates on the ground
     this.ambience(dt);   // snow, civilians, engine sounds
     if (this.deco && (this.frameNo & 15) === 0) this.deco.update(this.camera.position, this.scene.fog.far);
     if (this.icn) this.icn.update(dt, this.camera.position, this.scene.fog.far);
@@ -458,7 +461,7 @@ const input = {
       mz: (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), mx: (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0),
       sprint: !!(k.ShiftLeft || k.ShiftRight), jump: !!k.Space, crouch: this.crouchToggle || !!k.ControlLeft,
       ads: this.mouseR || this.adsToggle || !!k.KeyK, fire, firePressed: fire && !this.firePrev, reload: !!k.KeyR, grenade: !!k.KeyG,
-      slot: [1, 2, 3, 4, 5, 6, 7, 8].findIndex(n => this.edge['Digit' + n]), swap: !!this.edge.KeyQ, cycle: this.wheel, drop: !!this.edge.KeyX, scopeT: !!this.edge.KeyB, shield: !!this.edge.KeyV, interact: !!this.edge.KeyZ, chute: !!(this.edge.Slash || this.edge.NumpadDivide), skip: !!(this.edge.Space || this.edge.Enter) };
+      slot: [1, 2, 3, 4, 5, 6, 7, 8].findIndex(n => this.edge['Digit' + n]), plate: !!k.KeyQ, plateP: !!this.edge.KeyQ, cycle: this.wheel, drop: !!this.edge.KeyX, scopeT: !!this.edge.KeyB, shield: !!this.edge.KeyV, interact: !!this.edge.KeyZ, chute: !!(this.edge.Slash || this.edge.NumpadDivide), skip: !!(this.edge.Space || this.edge.Enter) };
     this.wheel = 0;
     this.edge = {};
     this.firePrev = fire; return touch.on ? touch.fill(o) : o;
@@ -515,7 +518,7 @@ $('btnApply').onclick = () => location.reload();
 document.querySelectorAll('.qualityTag').forEach(e => e.textContent = { low: '저', medium: '중', high: '고' }[settings.quality]);
 
 // ---------- loop ----------
-const IDLE = { dx: 0, dy: 0, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, ads: false, fire: false, firePressed: false, reload: false, grenade: false, slot: -1, swap: false, cycle: 0, drop: false, scopeT: false, shield: false, interact: false, chute: false };
+const IDLE = { dx: 0, dy: 0, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, ads: false, fire: false, firePressed: false, reload: false, grenade: false, slot: -1, plate: false, plateP: false, cycle: 0, drop: false, scopeT: false, shield: false, interact: false, chute: false };
 let last = performance.now(), menuT = 0;
 // How fine the picture is drawn. Below 40 pictures a second it is made coarser, but only if that really helps: when the processor is the slow part a blurred picture is not
 // one bit faster, so it goes back to sharp. And a picture that was made coarser once is tried finer again from time to time (it used to stay blurred until the game ran at 57).
@@ -559,7 +562,7 @@ game.init().then(() => {
 window.__test = { SEOUL, height4, height: heightAt,
   ready: () => game.state !== 'loading',
   start: () => { game.start(); },
-  step: (n, o = {}, dt = 1 / 30) => { for (let i = 0; i < n; i++) { const base = { slot: -1, swap: false, cycle: 0, drop: false, interact: false, dx: 0, dy: 0, lookScale: 1, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, crouch: false, ads: false, fire: false, firePressed: !!o.fire && i === 0, reload: false, grenade: false };
+  step: (n, o = {}, dt = 1 / 30) => { for (let i = 0; i < n; i++) { const base = { slot: -1, plate: false, cycle: 0, drop: false, interact: false, dx: 0, dy: 0, lookScale: 1, turning: false, keyboardLook: false, mouseMoved: false, mz: 0, mx: 0, sprint: false, jump: false, crouch: false, ads: false, fire: false, firePressed: !!o.fire && i === 0, reload: false, grenade: false };
     game.step(dt, { ...base, ...o }); game.hud.update(dt, dt); } },
   set: (fn) => fn(game),
   shotFrom: (x, y, z, tx, ty, tz) => { Soldier.tick += 50; const c = game.camera.clone(); c.position.set(x, y, z); if (game.sky) game.sky.position.set(x, y, z); if (game.farCity) game.farCity.update(x, z, y > 60 ? 2600 : game.scene.fog.far); if (game.landmarks && game.landmarks.outer) game.landmarks.outer.visible = y > 60; c.lookAt(tx, ty, tz); c.updateMatrixWorld(); game.renderer.autoClear = true; if (game.outline) game.outline.autoClear = true; if (game.outline) game.outline.render(game.scene, c); else game.renderer.render(game.scene, c); return game.renderer.domElement.toDataURL('image/jpeg', 0.85); },

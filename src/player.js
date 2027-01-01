@@ -10,6 +10,7 @@ import { toonRamp, gunModel, toon } from './assets.js';
 import { paintedRpg } from './paint.js';
 import { collideCircle, rayWorld, heightAt, groundAt, rectPoly, insideSolid } from './world.js';
 import { sfx, setWind, setEngine } from './audio.js';
+import { ceramicInHand, PLATE, WORN, CARRY, FIT } from './ceramic.js';
 
 const V = () => new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -47,31 +48,32 @@ function solveIK(root, mid, end, target) {
 function setWorldQuat(bone, q) { const pq = bone.parent.getWorldQuaternion(_q()); bone.quaternion.copy(pq.invert().multiply(q)); bone.updateMatrixWorld(true); }
 
 export const WEAPONS = {
-  m4: { name: 'M4A1', short: 'M4', mag: 30, rof: 0.08, dmg: 34, hip: 1.6, adsS: 0.35, recoil: 0.009, reload: 2.4, maxRes: 240 },
+  m4: { kg: 3.4, name: 'M4A1', short: 'M4', mag: 30, rof: 0.08, dmg: 34, hip: 1.6, adsS: 0.35, recoil: 0.009, reload: 2.4, maxRes: 240 },
   // AK-Ø: NK's secret rifle — looks like an AK-47 but lighter, faster to reload and fire; B toggles a scope for sniping
-  ak: { name: 'AK-Ø', short: 'AK-Ø', mag: 35, rof: 0.075, dmg: 42, hip: 1.7, adsS: 0.4, recoil: 0.011, reload: 1.9, maxRes: 245, scopeable: true },
-  akS: { name: 'AK-Ø (조준경)', short: 'AK-Ø', mag: 35, rof: 0.16, dmg: 62, head: 120, hip: 2.4, adsS: 0.04, recoil: 0.02, reload: 1.9, maxRes: 245, scope: true, scopeable: true },
-  ar15: { name: 'AR-15', short: 'AR', mag: 30, rof: 0.085, dmg: 39, hip: 1.4, adsS: 0.28, recoil: 0.0075, reload: 2.2, maxRes: 240 },   // rare, a little stronger than the M4
+  ak: { kg: 3.5, name: 'AK-Ø', short: 'AK-Ø', mag: 35, rof: 0.075, dmg: 42, hip: 1.7, adsS: 0.4, recoil: 0.011, reload: 1.9, maxRes: 245, scopeable: true },
+  akS: { kg: 4.1, name: 'AK-Ø (조준경)', short: 'AK-Ø', mag: 35, rof: 0.16, dmg: 62, head: 120, hip: 2.4, adsS: 0.04, recoil: 0.02, reload: 1.9, maxRes: 245, scope: true, scopeable: true },
+  ar15: { kg: 3.3, name: 'AR-15', short: 'AR', mag: 30, rof: 0.085, dmg: 39, hip: 1.4, adsS: 0.28, recoil: 0.0075, reload: 2.2, maxRes: 240 },   // rare, a little stronger than the M4
   // AR-INF: the best rifle of the game and the hardest to find. Steadier, faster to reload and harder hitting than AR-15 and AK-Ø, forty rounds
-  arinf: { name: 'AR-INF', short: 'INF', mag: 40, rof: 0.07, dmg: 46, hip: 1.1, adsS: 0.18, recoil: 0.0055, reload: 1.7, maxRes: 240 },
-  m249: { name: 'M249', short: 'M249', mag: 100, rof: 0.07, dmg: 40, hip: 2.6, adsS: 0.8, recoil: 0.008, reload: 4.5, maxRes: 300, veh: 1 },
-  ci789: { name: 'Ci-789', short: 'Ci-789', mag: 150, rof: 0.065, dmg: 40, hip: 2.2, adsS: 0.7, recoil: 0.007, reload: 4.0, maxRes: 450, veh: 1 },   // NK MG: more rounds, lighter, tough
-  k13: { name: 'K-13 기관총', short: 'K-13', mag: 100, rof: 0.085, dmg: 52, hip: 2.9, adsS: 0.85, recoil: 0.011, reload: 5.0, maxRes: 300, veh: 1.3 },   // ROK MG: clunkier, hits harder
-  amr: { name: '대물 저격총', short: '저격', mag: 5, rof: 1.1, dmg: 150, head: 200, hip: 5, adsS: 0.03, recoil: 0.045, reload: 3.6, maxRes: 30, semi: true, scope: true, veh: 10 },
-  magnum: { name: '.357 매그넘', short: '357', mag: 6, rof: 0.32, dmg: 60, hip: 1.2, adsS: 0.3, recoil: 0.03, reload: 2.8, maxRes: 48, semi: true },
-  rpg: { name: 'RPG-7', short: 'RPG', mag: 1, maxRes: 6 },
+  arinf: { kg: 3.6, name: 'AR-INF', short: 'INF', mag: 40, rof: 0.07, dmg: 46, hip: 1.1, adsS: 0.18, recoil: 0.0055, reload: 1.7, maxRes: 240 },
+  m249: { kg: 7.6, name: 'M249', short: 'M249', mag: 100, rof: 0.07, dmg: 40, hip: 2.6, adsS: 0.8, recoil: 0.008, reload: 4.5, maxRes: 300, veh: 1 },
+  ci789: { kg: 7.8, name: 'Ci-789', short: 'Ci-789', mag: 150, rof: 0.065, dmg: 40, hip: 2.2, adsS: 0.7, recoil: 0.007, reload: 4.0, maxRes: 450, veh: 1 },   // NK MG: more rounds, lighter, tough
+  k13: { kg: 10.4, name: 'K-13 기관총', short: 'K-13', mag: 100, rof: 0.085, dmg: 52, hip: 2.9, adsS: 0.85, recoil: 0.011, reload: 5.0, maxRes: 300, veh: 1.3 },   // ROK MG: clunkier, hits harder
+  amr: { kg: 12.9, name: '대물 저격총', short: '저격', mag: 5, rof: 1.1, dmg: 150, head: 200, hip: 5, adsS: 0.03, recoil: 0.045, reload: 3.6, maxRes: 30, semi: true, scope: true, veh: 10 },
+  magnum: { kg: 1.3, name: '.357 매그넘', short: '357', mag: 6, rof: 0.32, dmg: 60, hip: 1.2, adsS: 0.3, recoil: 0.03, reload: 2.8, maxRes: 48, semi: true },
+  rpg: { kg: 7.0, name: 'RPG-7', short: 'RPG', mag: 1, maxRes: 6 },
 };
 // survival map: everybody else is a foe, also the other players; the walls do not care who you are
 export const foesOf = g => g.mission.br ? g.mission.foes() : g.enemies;
 export const foeCar = (g, v) => v.team === 'enemy' || (g.mission.br && v !== g.player.inVehicle);
 const GUN_KINDS = ['m4', 'ak', 'ar15', 'arinf', 'm249', 'ci789', 'k13', 'amr', 'magnum'];
 
+const HOLD = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1)));
 export class Player {
   constructor(game, template, clips, camera) {
     this.game = game; this.cam = camera;
     this.pos = new THREE.Vector3(0, 0, 38); this.y = 0; this.vy = 0; this.yaw = 0; this.pitch = 0;
     this.crouch = false; this.crouchK = 0; this.proneK = 0; this.shields = 3; this.sprint = false; this.ads = false; this.adsK = 0;
-    this.hp = 100; this.alive = true; this.regenT = 0; this.speed2d = 0; this.inCoverTime = 0;
+    this.armor = 0; this.spare = 0; this.fitT = 0; this.hp = 100; this.alive = true; this.regenT = 0; this.speed2d = 0; this.inCoverTime = 0;
     this.mag = 30; this.reserve = 150; this.reloading = 0; this.fireCd = 0; this.grenades = 2; this.grenadeCd = 0;
     this.shots = 0; this.hits = 0; this.heads = 0; this.kills = 0;
     this.weapon = 'm4'; this.wdef = WEAPONS.m4; this.rpgLoaded = 0; this.rpgAmmo = 0; this.rpgReload = 0; this.switchT = 0;
@@ -111,7 +113,7 @@ export class Player {
     R.visible = false; this.vmScene.add(R);
     // revolver held in both hands (arms are bent onto it with IK)
     this.pistol = new THREE.Group(); const pm = gunModel(game.assets, 'magnum'); pm.scale.setScalar(0.01); pm.rotation.y = Math.PI; this.pistol.add(pm); this.pistolGun = pm;
-    this.pistol.visible = false; this.vmScene.add(this.pistol);
+    this.pistol.visible = false; this.vmScene.add(this.pistol); this.insertG = ceramicInHand(); this.insertG.visible = false; this.vmScene.add(this.insertG);
     const bn = n => this.vm.model.getObjectByName('mixamorig' + n);
     this.armR = [bn('RightArm'), bn('RightForeArm'), bn('RightHand')]; this.armL = [bn('LeftArm'), bn('LeftForeArm'), bn('LeftHand')];
   }
@@ -126,8 +128,25 @@ export class Player {
     g.addShield({ x, y, z, w: this.yaw }, 'me'); if (g.mp) g.mp.sendShield({ x, y, z, w: this.yaw });
     this.shields--; sfx.pickup(); g.hud.toast(`방패 설치! C로 앉으면 총알을 막아요 (남은 방패 ${this.shields})`);
   }
+  // ---------- ceramic inserts (Q): three in the vest, up to five more in the bag. They take the bullets before you do ----------
+  takeInsert(n) { const had = this.spare; this.spare = Math.min(CARRY, had + n); return this.spare > had; }
+  // back at a checkpoint: two inserts in the vest and three in the bag
+  rearm() { this.armor = Math.max(this.armor, PLATE * 2); this.spare = Math.max(this.spare, 3); this.fitT = 0; }
+  fitStep(dt, inp) {
+    const g = this.game, full = this.armor >= PLATE * WORN;
+    if (this.fitT > 0) { if (inp.firePressed || inp.grenade || inp.slot >= 0 || inp.cycle || inp.drop) { this.fitT = 0; this.fitWait = 0.25; return; }   /* whoever has to shoot, shoots: the insert stays in the bag */
+      const was = this.fitT; this.fitT -= dt; if (was > FIT * 0.3 && this.fitT <= FIT * 0.3) { this.spare--; this.armor = Math.min(PLATE * WORN, this.armor + PLATE); sfx.insert(); g.hud.armorUp(); } if (this.fitT <= 0) { this.fitT = 0; this.fitWait = inp.plate ? 0.05 : 0; } return; }
+    this.fitWait = Math.max(0, (this.fitWait || 0) - dt); const press = inp.plateP ?? (inp.plate && !this.fitHeld); this.fitHeld = inp.plate; if (!inp.plate && !press || this.fitWait > 0 || this.switchT > 0) return;
+    if (full || this.spare <= 0) { if (press) g.hud.toast(full ? '세라믹 인서트가 가득 찼어요' : '세라믹 인서트가 없어요 — 쓰러진 적이나 탄약 상자에서 챙겨요'); return; }
+    this.fitT = FIT; if (this.reloading) { this.reloading = 0; this.vm.play('Idle', { fade: 0.1 }); } sfx.click();
+  }
+  // ---------- how fast you can go: wounds and the guns you carry ----------
+  get kg() { let s = 0; for (const w of this.inv) if (w) s += WEAPONS[w.type].kg || 3; return s; }
+  get hurtPace() { return this.hp >= 75 ? 1 : 1 - 0.3 * (75 - Math.max(0, this.hp)) / 75; }   // from 75 health down, at most 30 % slower
+  get loadPace() { return 1 - Math.min(0.3, Math.max(0, this.kg - 6) * 0.0115); }   // a rifle and a pistol are free, every kilogram more costs about 1 %
+  get pace() { return this.hurtPace * this.loadPace; }
   get hasRPG() { return this.inv.some(w => w && w.type === 'rpg'); }
-  resetInventory() { this.shields = 3; this.zip = null; this.climb = null; this.nearUse = null; this.aboard = null; this.akScope = false; this.proneK = 0; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
+  resetInventory() { this.shields = 3; this.fitT = 0; const br = this.game.map === 7; this.armor = br ? 0 : PLATE * 2; this.spare = br ? 2 : 3; this.zip = null; this.climb = null; this.nearUse = null; this.aboard = null; this.akScope = false; this.proneK = 0; this.inv = new Array(8).fill(null); this.inv[0] = this.game.map === 5 ? { type: 'm4', mag: 30, reserve: 150 } : this.game.map >= 3 ? { type: 'magnum', mag: 6, reserve: 24 } : { type: 'm4', mag: 30, reserve: 150 }; if (this.game.map >= 3) this.grenades = 0; this.cur = 0; this.lastCur = 0; this.loadCur(); }
   saveCur() { const w = this.inv[this.cur]; if (!w) return; if (w.type === 'rpg') { w.mag = this.rpgLoaded; w.reserve = this.rpgAmmo; } else { w.mag = this.mag; w.reserve = this.reserve; } }
   loadCur() {
     const w = this.inv[this.cur]; this.weapon = w ? w.type : 'none'; this.wdef = (this.weapon === 'ak' && this.akScope ? WEAPONS.akS : WEAPONS[this.weapon]) || WEAPONS.m4;
@@ -173,12 +192,13 @@ export class Player {
   forward(out = V()) { return out.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
   rightVec(out = V()) { return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); }
 
-  damage(n, fromPos, game) {
+  damage(n, fromPos, game, bare) {   // bare: a fall, which no insert can help against
     if (!this.alive) return;
     if (this.aboard && this.aboard.kind === 'heli') return;
     if (this.inVehicle) { this.inVehicle.damage(n * 0.2, game); return; }
     if (this.inJet && this.inJet.isHeli && !this.inJet.dead) { this.inJet.hit(n * 0.35, fromPos); return; }
     if (game.map >= 3) { if (this.protectT > 0) return; n *= game.intro && game.intro.active && !game.intro.base ? 0.12 : (game.mission.playerDmg ?? 0.45) * (game.lvDmg || 1) * (this.zip || this.aboard ? 0.4 : 1); } // easier on the long map; spawn protection after respawn
+    if (!bare && this.armor > 0 && n < 5000) { const was = Math.ceil(this.armor / PLATE), k = Math.min(this.armor, n); this.armor -= k; n -= k; const broke = Math.ceil(this.armor / PLATE) < was; sfx.plate(broke); game.hud.armorHit(broke); if (n < 0.05) { this.regenT = Math.max(this.regenT, 2); game.hud.damageFrom(fromPos, 0.14); return; } }
     this.hp -= n; this.regenT = 4; sfx.hurt(); game.hud.damageFrom(fromPos);
     if (this.hp <= 0) { this.hp = 0; this.alive = false; this.climb = null; if (this.zip) { this.zip = null; setWind(0); } this.aboard = null; game.onPlayerDeath(); }
   }
@@ -222,6 +242,7 @@ export class Player {
     const game = this.game;
     if (!this.alive) { this.cam.position.lerp(this.eye().setY(this.y + 0.4), dt * 2); return; }
     if (this.protectT > 0) this.protectT -= dt;
+    if (this.inVehicle || this.inJet) { this.fitT = 0; this.insertG.visible = false; }
     if (this.inVehicle) { this.updateTank(dt, inp); return; }
     if (this.inJet) { const j = this.inJet; j.fly(dt, inp); if (this.inJet && inp.interact) this.exitJet(); return; }
     // --- look ---
@@ -242,8 +263,8 @@ export class Player {
     const over = this.tankOver(); this.crouch = inp.crouch || (over === 2 && this.proneK > 0.5); const prone = this.crouch && over > 0;
     this.proneK += ((prone ? 1 : 0) - this.proneK) * Math.min(1, dt * 9); this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
     this.ads = inp.ads && !this.reloading && !(this.weapon === 'rpg' && this.rpgReload); this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
-    this.sprint = inp.sprint && inp.mz > 0 && !this.ads && !this.crouch;
-    const sp = prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6, bst = this.boost || 1;
+    this.sprint = inp.sprint && inp.mz > 0 && !this.ads && !this.crouch && !(this.fitT > 0);
+    const sp = prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6, bst = (this.boost || 1) * this.pace * (this.fitT > 0 ? 0.8 : 1);
     const fwd = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = this.rightVec();
     const wish = V().addScaledVector(fwd, inp.mz).addScaledVector(right, inp.mx); if (wish.lengthSq() > 1) wish.normalize();
     const floor0 = groundAt(this.pos.x, this.pos.z, this.y); const ground = this.y <= floor0 + 0.06;
@@ -260,7 +281,7 @@ export class Player {
     if (inp.jump && ground && !this.crouch) this.vy = 4.6;
     if (ground && this.vy <= 0 && this.y - floor < 0.7) { this.y = floor; this.vy = 0; }   // stick to slopes
     else { this.vy -= 13 * dt; this.y += this.vy * dt; }
-    if (this.y < floor) { const land = -this.vy; this.y = floor; this.vy = 0; if (land > 11) { this.damage(Math.round((land - 11) * 9), this.pos.clone().setY(this.y - 1), game); if (this.alive) game.hud.toast('낙하 충격!'); } }
+    if (this.y < floor) { const land = -this.vy; this.y = floor; this.vy = 0; if (land > 11) { this.damage(Math.round((land - 11) * 9), this.pos.clone().setY(this.y - 1), game, true); if (this.alive) game.hud.toast('낙하 충격!'); } }
     this.airborne = this.y > floor + 0.06; this.pos.y = this.y; this.underground = floor < heightAt(this.pos.x, this.pos.z) - 1.2;
     this.speed2d = Math.hypot(this.vel.x, this.vel.z);
     this.bobT += dt * this.speed2d * (this.sprint ? 1.25 : 1.6) * (ground ? 1 : 0);
@@ -268,9 +289,9 @@ export class Player {
     if (this.aboard && this.aboard.kind === 'heli') { this.nearDrop = this.nearTank = this.nearJet = this.nearZip = this.nearRide = this.nearMortar = null; this.updateCamera(dt); return; }   // you are the helicopter's eyes: no hands, no gun
     // --- weapon ---
     this.fireCd -= dt; this.grenadeCd -= dt; this.inCoverTime += dt;
-    // inventory: 1-8 select, Q last weapon, wheel cycles, X drop, E pick up
+    // inventory: 1-8 select, wheel cycles, X drop, Z pick up; Q pushes a ceramic insert into the vest
+    this.fitStep(dt, inp); if (this.fitT > 0) { this.ads = false; if (inp.fire || inp.reload || inp.grenade) inp = { ...inp, fire: false, firePressed: false, reload: false, grenade: false }; }
     if (inp.slot >= 0) this.equip(inp.slot);
-    if (inp.swap) this.equip(this.lastCur);
     if (inp.cycle) { for (let k = 1; k < 8; k++) { const j = (this.cur + inp.cycle * k + 8) % 8; if (this.inv[j]) { this.equip(j); break; } } }
     if (inp.drop) this.dropCurrent();
     if (inp.shield) this.deployShield();
@@ -292,7 +313,7 @@ export class Player {
     this.switchT = Math.max(0, (this.switchT || 0) - dt);
     if (GUN_KINDS.includes(this.weapon)) {
       if (this.reloading > 0) { this.reloading -= dt; if (this.reloading <= 0) { this.reloading = 0; const need = this.wdef.mag - this.mag, take = Math.min(need, this.reserve); this.mag += take; this.reserve -= take; this.vm.play('Idle', { fade: 0.25 }); } }
-      if ((inp.reload && this.mag < this.wdef.mag && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && !(this.switchT > 0))) {
+      if ((inp.reload && this.mag < this.wdef.mag && this.reserve > 0 && !this.reloading) || (this.mag === 0 && this.reserve > 0 && !this.reloading && !(this.switchT > 0) && !(this.fitT > 0))) {
         this.reloading = this.wdef.reload; this.vm.play('Reload', { once: true, speed: 3.3 / this.wdef.reload, fade: 0.15 }); sfx.reload();
       }
       if ((this.wdef.semi ? inp.firePressed : inp.fire) && !this.reloading && this.fireCd <= 0 && !this.sprint && !this.switchT) {
@@ -324,6 +345,15 @@ export class Player {
     this.updateCamera(dt);
   }
 
+  // the left hand brings the insert up into view, turns it, and pushes it down into the vest
+  fitView(k) {
+    const G = this.insertG; G.visible = k > 0.04 && k < 0.8 && this.alive; if (!G.visible) return; const sm = (a, b) => { const t = Math.max(0, Math.min(1, (k - a) / (b - a))); return t * t * (3 - 2 * t); }, up = sm(0.04, 0.3), down = sm(0.5, 0.72);
+    const x = -0.24 + up * 0.17 + down * 0.05, y = -0.46 + up * 0.32 - down * 0.36, z = -0.4 + down * 0.13; G.position.set(x, y, z).applyQuaternion(this.cam.quaternion).add(this.cam.position);
+    G.quaternion.copy(this.cam.quaternion).multiply(_q().setFromEuler(new THREE.Euler(-0.25 - down * 0.5, 0.55 - up * 0.35 + Math.sin(k * 9) * 0.05, 0.3 - up * 0.22))); G.updateMatrixWorld(true);
+    /* bring the shoulder to the same place whatever gun is carried, or the arm would be too short beside a machine gun */ if (this.weapon !== 'magnum') { const s = this.armL[0].getWorldPosition(V()), w = V().set(-0.24, -0.34, 0.0).applyQuaternion(this.cam.quaternion).add(this.cam.position); this.vm.root.position.add(this.vmRoot.worldToLocal(w).sub(this.vmRoot.worldToLocal(s))); this.vmRoot.updateMatrixWorld(true); }
+    const grab = G.localToWorld(V().set(-16.8, -9, -2.4)); solveIK(this.armL[0], this.armL[1], this.armL[2], grab);
+    setWorldQuat(this.armL[2], G.quaternion.clone().multiply(HOLD));   /* fingers behind the plate, thumb on its edge */
+  }
   fire(at) {
     const game = this.game, W = this.wdef; this.mag--; this.fireCd = W.rof; this.shots++; this.inCoverTime = 0;
     game.noiseAt = this.pos.clone(); game.noiseT = 0.3;
@@ -382,7 +412,7 @@ export class Player {
     if (g.intro) g.intro.eject(j.pos.clone().add(new THREE.Vector3(0, 4, 0)), j.fwd().multiplyScalar(j.speed * 0.25).add(new THREE.Vector3(0, 10, 0)));
   }
   enterVehicle(v) {
-    this.saveCur(); this.inVehicle = v; v.driver = this; v.glint.visible = false; this.reloading = 0; this.ads = false; this.adsK = 0;
+    this.fitT = 0; this.insertG.visible = false; this.saveCur(); this.inVehicle = v; v.driver = this; v.glint.visible = false; this.reloading = 0; this.ads = false; this.adsK = 0;
     this.tankCd = 0.5; this.tankZoom = 0; this.camDist = 10; this.vin = null; this.nearTank = null; sfx.tankStart(); this.engT = v.gun === 'mg' ? 0.9 : 2.3;
     this.yaw = Math.atan2(-Math.sin(v.yaw + v.turretYaw), -Math.cos(v.yaw + v.turretYaw)) + Math.PI * 0; this.yaw = v.yaw + v.turretYaw + Math.PI; this.pitch = -0.08;
     this.game.hud.banner(v.gun === 'mg' ? '험비 탑승' : '전차 탑승', v.gun === 'mg' ? 'W/S 전진·후진 · A/D 핸들 · 마우스 기관총 조준 · 클릭(누르고 있기) 사격 · Z 하차' : 'W/S 전진·후진 · A/D 차체 회전 · 마우스 포탑 · 클릭 주포 · 우클릭 조준경 · Z 하차'); sfx.click();
@@ -463,7 +493,7 @@ export class Player {
     const target = hip.clone().lerp(aim, this.adsK);
     const bobA = (1 - this.adsK * 0.85) * Math.min(1, this.speed2d / 4);
     target.x += Math.sin(this.bobT) * 0.012 * bobA; target.y += Math.abs(Math.cos(this.bobT)) * 0.014 * bobA - (this.sprint ? 0.05 : 0);
-    target.z += this.kick * 0.035 * (1 - this.adsK * 0.5);
+    target.z += this.kick * 0.035 * (1 - this.adsK * 0.5); const fit = this.fitT > 0 ? 1 - this.fitT / FIT : 0, low = fit ? Math.min(1, fit / 0.16, (1 - fit) / 0.16) : 0, dip = low * low * (3 - 2 * low); target.y -= dip * 0.17; target.x += dip * 0.05;   /* the gun goes down while the left hand works */
     // the root holds the camera transform; inside it the soldier is offset so the sight lands on `target`
     this.vmRoot.position.copy(this.cam.position); this.vmRoot.quaternion.copy(this.cam.quaternion);
     const q = this.baseQ.clone();
@@ -479,7 +509,7 @@ export class Player {
       for (const g of Object.values(this.vmGuns)) g.visible = false;
       const ph = new THREE.Vector3(0.09, -0.15, -0.36), pa = new THREE.Vector3(0, -0.108, -0.22); const t = ph.lerp(pa, this.adsK);
       t.x += Math.sin(this.bobT) * 0.01 * (1 - this.adsK); t.y += Math.abs(Math.cos(this.bobT)) * 0.012 * (1 - this.adsK) - (this.sprint ? 0.08 : 0) - (this.reloading ? Math.sin(Math.min(1, this.reloading / this.wdef.reload) * Math.PI) * 0.12 : 0);
-      t.z += this.kick * 0.05;
+      t.z += this.kick * 0.05; t.y -= dip * 0.16;
       this.pistol.position.copy(t).applyQuaternion(this.cam.quaternion).add(this.cam.position);
       this.pistol.quaternion.copy(this.cam.quaternion).multiply(_q().setFromEuler(new THREE.Euler(this.kick * 0.35 + (this.reloading ? 0.5 : 0), (1 - this.adsK) * 0.06, (this.reloading ? 0.6 : 0))));
       this.pistol.updateMatrixWorld(true); this.vm.root.position.add(new THREE.Vector3(0.0, -0.03, -0.16)); this.vmRoot.updateMatrixWorld(true);
@@ -492,11 +522,12 @@ export class Player {
       solveIK(this.armL[0], this.armL[1], this.armL[2], lp);
       setWorldQuat(this.armL[2], hq.clone().multiply(_q().setFromEuler(new THREE.Euler(0, 0, Math.PI * 0.55))));
     }
+    this.fitView(fit);
     // RPG viewmodel placement
-    const isR = this.weapon === 'rpg'; this.vm.root.visible = !isR && this.weapon !== 'none' && !this.switchT && !(this.wdef.scope && this.adsK > 0.85); this.rpg.visible = isR && !this.switchT;
+    const isR = this.weapon === 'rpg'; if (isR) for (const g of Object.values(this.vmGuns)) g.visible = false; this.vm.root.visible = (!isR || fit > 0) && this.weapon !== 'none' && !this.switchT && !(this.wdef.scope && this.adsK > 0.85); this.rpg.visible = isR && !this.switchT;
     if (isR) {
       const rh = new THREE.Vector3(0.2, -0.19, -0.4), ra = new THREE.Vector3(0.085, -0.105, -0.36); const t = rh.lerp(ra, this.adsK);
-      t.y -= (this.rpgReload > 0 ? Math.sin(Math.min(1, this.rpgReload / 2.2) * Math.PI) * 0.25 : 0) + (this.sprint ? 0.08 : 0);
+      t.y -= dip * 0.2; t.y -= (this.rpgReload > 0 ? Math.sin(Math.min(1, this.rpgReload / 2.2) * Math.PI) * 0.25 : 0) + (this.sprint ? 0.08 : 0);
       t.x += Math.sin(this.bobT) * 0.01 * (1 - this.adsK); t.z += this.kick * 0.06;
       this.rpg.position.copy(t).applyQuaternion(this.cam.quaternion).add(this.cam.position);
       this.rpg.quaternion.copy(this.cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(this.kick * 0.06, 0.02 * (1 - this.adsK), 0)));

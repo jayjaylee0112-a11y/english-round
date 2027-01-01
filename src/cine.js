@@ -83,7 +83,7 @@ export class Cine {
   // the map hides the 3D picture completely: nothing else has to be drawn
   get covers() { return this.on && this.t < T_PLANE; }
   start(done) { this.on = true; this.t = 0; this.wait = 0; this.done = done; this.sub = -2; this.drawT = 0; this.routeOn = false; this.el.style.display = 'block'; this.cv.style.display = 'block'; this.route.classList.remove('on'); document.body.classList.add('cine', 'cineMap'); this.skipEl.style.display = ''; this.draw(0); }
-  stop(keepVoice) { if (!this.on) return; this.on = false; this.el.style.display = 'none'; document.body.classList.remove('cine', 'cineMap'); if (!keepVoice) this.aud.stop(); this.bgm.fade(keepVoice ? 3 : 0.4); }
+  stop(keepVoice) { if (!this.on) return; this.on = false; this.el.style.display = 'none'; document.body.classList.remove('cine', 'cineMap'); if (!keepVoice) this.aud.stop(); this.bgm.fade(0.4); }
   pause() { if (this.on) { this.aud.stop(); this.bgm.stop(); } }
   seek(t) { this.t = t; this.aud.stop(); }
   // the recording is the clock. A sound card can stand still (unplugged headphones, a tired computer): then the picture goes on by itself, and the voice joins again at the right place

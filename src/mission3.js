@@ -219,7 +219,7 @@ export class Mission3 extends Mission2 {
   respawn() { // back to the ROK base
     const g = this.g, p = g.player; if (p.inVehicle) p.exitVehicle(false);
     Object.assign(p, { hp: 100, alive: true, reloading: 0, vy: 0, airborne: false }); p.pos.copy(this.cp.pos); p.y = this.cp.y; p.yaw = 0; p.pitch = 0; p.vel.set(0, 0, 0); p.vm.play('Idle', { fade: 0 });
-    p.loadCur(); p.protectT = 4; p.rpgReload = 0; p.switchT = 0.3; g.hud.banner(`재투입: ${this.cpObjs[this.cpIndex].name}`, '무기는 그대로 · 4초간 보호');
+    p.loadCur(); p.rearm(); p.protectT = 4; p.rpgReload = 0; p.switchT = 0.3; g.hud.banner(`재투입: ${this.cpObjs[this.cpIndex].name}`, '무기는 그대로 · 4초간 보호');
     if (g.chunks) { g.chunks.update(p.pos.x, p.pos.z, true); g.chunks.dirty = true; }
     // clear enemies camping right on top of the checkpoint
     for (const e of g.enemies) if (!e.dead && !e.blk && e.pos.distanceTo(p.pos) < 14) e.damage(999, e.pos, g);

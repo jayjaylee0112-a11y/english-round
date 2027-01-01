@@ -50,7 +50,7 @@ const ok = () => ctx && audio.enabled;
 let bT = 0, bN = 0; const budget = () => { const n = performance.now(); if (n - bT > 70) { bT = n; bN = 0; } return ++bN <= 3; };
 
 // ---- recorded / prepared sounds (assets/snd): voices, shouts, engine ----
-const NAMES = ['heart', 'tank_start', 'tank_idle'];
+const NAMES = ['heart', 'tank_start', 'tank_idle', 'banzai', 'battlecry'];
 const buf = {}, pend = {}; const url = n => (window.ASSET_URLS && window.ASSET_URLS[n + '.mp3']) || 'assets/snd/' + n + '.mp3';
 function load(n) { return pend[n] || (pend[n] = fetch(url(n)).then(r => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); }).then(a => ctx.decodeAudioData(a)).then(b => (buf[n] = b)).catch(() => (buf[n] = null))); }
 function loadSamples() { setTimeout(() => NAMES.forEach(load), 300); }
@@ -65,13 +65,22 @@ export function track(name, bed = false) {   // bed: music that runs under a voi
 }
 // The song of the menu. It is four minutes long, so it is streamed by the browser instead of being unpacked in memory (that would take 100 MB)
 export function song(name) {
-  const a = new Audio(); a.loop = true; a.preload = 'none'; let on = false, k = 0, id = null, busy = false; const KEY = 'eg_' + name;
-  const tick = () => { k = Math.max(0, Math.min(1, k + (on ? 0.03 : -0.06))); a.volume = Math.min(1, audio.volume * 0.2) * k * k; if (!on && k === 0) { clearInterval(id); id = null; a.pause(); } };
+  const a = new Audio(); a.loop = true; a.preload = 'none'; let on = false, want = false, k = 0, id = null, busy = false, out = 0.06; const KEY = 'eg_' + name;
+  const tick = () => { k = Math.max(0, Math.min(1, k + (on ? 0.03 : -out))); a.volume = Math.min(1, audio.volume * 0.2) * k * k; if (!on && k === 0) { clearInterval(id); id = null; a.pause(); } };
   addEventListener('pagehide', () => { try { sessionStorage.setItem(KEY, on ? a.currentTime.toFixed(1) : '0'); } catch (e) { /* private mode */ } });   // the next mission page goes on where this one was
   return { get on() { return on; }, el: a,
-    play() { if (on || busy) return; busy = true; if (!a.src) { a.src = url(name); let t = 0; try { t = +sessionStorage.getItem(KEY) || 0; } catch (e) { /* private mode */ } if (t > 1) a.addEventListener('loadedmetadata', () => { if (t < a.duration - 5) a.currentTime = t; }, { once: true }); } a.volume = 0;
-      a.play().then(() => { busy = false; on = true; if (!id) id = setInterval(tick, 60); }, () => { busy = false; }); },   // refused before the first click: tried again later
-    stop() { on = false; if (!id && !a.paused) id = setInterval(tick, 60); } };
+    play() { want = true; if (on || busy) return; busy = true; if (!a.src) { a.src = url(name); let t = 0; try { t = +sessionStorage.getItem(KEY) || 0; } catch (e) { /* private mode */ } if (t > 1) a.addEventListener('loadedmetadata', () => { if (t < a.duration - 5) a.currentTime = t; }, { once: true }); } a.volume = 0;
+      a.play().then(() => { busy = false; if (!want) { a.pause(); return; } /* the game has begun while the song was still loading: it used to start then, in the middle of the fight, and nobody stopped it */ on = true; if (!id) id = setInterval(tick, 60); }, () => { busy = false; }); },   // refused before the first click: tried again later
+    stop(fast) { want = on = false; out = fast ? 0.25 : 0.06; if (!id && !a.paused) id = setInterval(tick, 60); } };
+}
+// a recording that comes from a place on the map: the one who plays it says again and again how loud, from which side and how clear it is
+export function shout(name, rate = 1, at = 0) {
+  if (!ok()) return null; const b = buf[name]; if (!b) { load(name); return null; }
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null, H = { over: false, name, level: 0, pan: 0, cut: 0 }; let first = true; s.buffer = b; s.playbackRate.value = rate; f.type = 'lowpass'; f.Q.value = 0.4; g.gain.value = 0;
+  s.connect(f); f.connect(g); if (p) { g.connect(p); p.connect(master); } else g.connect(master); s.onended = () => { H.over = true; }; s.start(ctx.currentTime + at);
+  H.set = (level, pan, cut) => { const t = ctx.currentTime, T = first ? 0.01 : 0.14; first = false; H.level = level; H.pan = pan = Math.max(-1, Math.min(1, pan || 0)); H.cut = cut; g.gain.setTargetAtTime(level, t, T); f.frequency.setTargetAtTime(cut, t, T); if (p) p.pan.setTargetAtTime(pan, t, T); };
+  H.stop = () => { if (H.over) return; H.over = true; const t = ctx.currentTime; g.gain.setTargetAtTime(0, t, 0.08); try { s.stop(t + 0.4); } catch (e) { /* over already */ } };
+  return H;
 }
 let voice = null, duck = 0;
 export const voiceBusy = () => !!voice;
@@ -105,6 +114,8 @@ export const sfx = {
   click() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.04, 5000, 2, 0.25, 'highpass'); },
   reload() { if (!ok()) return; const t = ctx.currentTime; noise(t + 0.3, 0.05, 2500, 3, 0.3, 'bandpass'); noise(t + 1.2, 0.06, 1800, 3, 0.35, 'bandpass'); noise(t + 1.9, 0.08, 3000, 3, 0.4, 'bandpass'); },
   hurt() { if (!ok()) return; const t = ctx.currentTime; thump(t, 90, 50, 0.25, 0.5); noise(t, 0.1, 600, 1, 0.2); },
+  plate(broken) { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.05, 3400, 2, 0.3, 'bandpass'); thump(t, 210, 120, 0.07, 0.3); if (broken) { noise(t + 0.02, 0.22, 5200, 1.5, 0.34, 'bandpass'); noise(t + 0.09, 0.16, 2600, 3, 0.26, 'bandpass'); thump(t, 130, 50, 0.2, 0.4); } },   // a bullet on the ceramic; the last one cracks it
+  insert() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.16, 1500, 0.8, 0.16, 'bandpass'); noise(t + 0.17, 0.05, 2200, 3, 0.42, 'bandpass'); thump(t + 0.17, 170, 80, 0.09, 0.34); },   // cloth, then the plate sits
   heart() { playSample('heart', { gain: 1.1 }); },
   tankStart() { playSample('tank_start', { gain: 0.75 }); },
   mg(dist = 5, pan = 0) { if (ok() && (dist <= 6 || budget())) gun('mg', Math.max(0.06, 1 - dist / 100), pan); },

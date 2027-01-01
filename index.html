@@ -141,6 +141,12 @@
   #hpGhost { background: #c9493d; } #hpFill { background: #f2efe8; transition: width .08s; } #hpFill.low { background: #ff6a55; }
   .segs { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 2px), rgba(0,0,0,.55) calc(25% - 2px) 25%); }
   #hpNum { position: absolute; right: 0; top: -22px; font-size: 18px; }
+  #armor { position: relative; display: flex; gap: 4px; align-items: center; margin-bottom: 5px; padding-right: 84px; } #armor .ap { flex: 1; height: 11px; background: rgba(0,0,0,.5); border: 1px solid rgba(150,215,255,.4); transform: skewX(-12deg); overflow: hidden; }
+  #armor .ap i { display: block; height: 100%; background: linear-gradient(#a9e2ff, #4aa8e6); transform-origin: 0 50%; } #armor.hit .ap { animation: apHit .22s; } #armor.crack .ap { animation: apCrack .5s; } #armor.up .ap { animation: apUp .45s; }
+  @keyframes apHit { 40% { border-color: #fff; background: rgba(190,230,255,.5); } } @keyframes apCrack { 15%, 45% { border-color: #ff5a44; background: rgba(255,70,50,.75); } 30% { background: rgba(255,255,255,.7); } } @keyframes apUp { 30% { border-color: #fff; background: rgba(150,225,255,.8); } }
+  #armorQ { position: absolute; right: 36px; display: flex; align-items: center; gap: 5px; font-size: 16px; } #armorQ svg { width: 13px; height: 17px; } #armorQ path { fill: #7cc9f5; } #armorQ path.l { stroke: #17344a; stroke-width: 2.4; } #armorQ kbd { font-size: 11px; opacity: .55; } #armorQ.none { opacity: .45; } #armorQ.ask kbd { opacity: 1; color: #17120a; background: #ffcf5a; border-color: #ffcf5a; }
+  #slow { display: none; margin-left: auto; margin-right: 42px; color: #ffb36a; font-size: 12px; }
+  #invLoad { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; font-size: 13px; color: #b9bec4; } #invLoad b { color: #fff; } #invLoad b.bad { color: #ffb36a; }
   #weapon { position: absolute; right: 22px; bottom: 22px; text-align: right; background: linear-gradient(270deg, var(--panel), transparent); padding: 8px 14px 8px 60px; }
   #wpnName { font-size: 13px; letter-spacing: 2px; color: #ccc; }
   #ammo { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
@@ -227,12 +233,12 @@
   <div id="boss"><div id="bossName"></div><div class="bossBar"><div id="bossFill"></div></div></div>
   <div id="capture"><div id="capText"></div><div class="capBar"><div id="capFill"></div></div></div>
   <div id="prompt"></div>
-  <div id="status"><div class="name"><span class="flag"></span>대한민국 특전사</div><div class="hpBar"><div id="hpGhost"></div><div id="hpFill"></div><div class="segs"></div></div><div id="hpNum">100</div></div>
+  <div id="status"><div class="name"><span class="flag"></span>대한민국 특전사<span id="slow"></span></div><div id="armor"><div class="ap"><i></i></div><div class="ap"><i></i></div><div class="ap"><i></i></div><div id="armorQ"><svg viewBox="0 0 20 26"><path d="M6 1h8l4 5v19H2V6z"/><path class="l" d="M5 9h10"/></svg><b id="armorN">0</b><kbd>Q</kbd></div></div><div class="hpBar"><div id="hpGhost"></div><div id="hpFill"></div><div class="segs"></div></div><div id="hpNum">100</div></div>
   <div id="weapon"><div id="wpnName">M4A1</div><div id="ammo"><span id="mag">30</span><span id="reserve">150</span></div><div id="gren">× 2</div><div id="fireMode">AUTO</div><div id="slots"></div></div>
   <div id="fps"></div>
   <div id="hotbar"></div>
   <div id="pickPrompt"></div>
-  <div id="invPanel"><h3>인벤토리 <small>Tab 닫기 · 1~8 선택 · Q 이전 무기 · 휠 넘기기 · X 버리기 · Z 줍기</small></h3><div id="invGrid"></div></div>
+  <div id="invPanel"><h3>인벤토리 <small>Tab 닫기 · 1~8 선택 · 휠 넘기기 · Q 세라믹 인서트 · X 버리기 · Z 줍기</small></h3><div id="invLoad"></div><div id="invGrid"></div></div>
 </div>
 
 <div id="loading" class="screen"><div id="loadArt"></div><div class="loadIn">
@@ -283,6 +289,7 @@
         <span>오른쪽 클릭</span><span>조준</span>
         <span><kbd>Space</kbd> · <kbd>C</kbd></span><span>점프 · 앉기</span>
         <span><kbd>Z</kbd></span><span>행동: 줍기 · 타기 · 문 열기</span>
+        <span><kbd>Q</kbd></span><span>세라믹 인서트 끼우기 (총알을 막는 장갑판)</span>
         <span><kbd>G</kbd></span><span>수류탄</span>
         <span><kbd>1</kbd>~<kbd>8</kbd></span><span>무기 바꾸기</span>
       </div>
@@ -291,6 +298,7 @@
       <div class="keys keysM">
         <span><kbd>점프</kbd> <kbd>앉기</kbd></span><span>점프 · 앉기 켜기 / 끄기</span>
         <span><kbd>장전</kbd></span><span>미리 재장전</span>
+        <span><kbd>인서트</kbd></span><span>세라믹 인서트 끼우기 (장갑판)</span>
         <span><kbd>수류탄</kbd> <kbd>방패</kbd></span><span>던지기 · 방패 세우기 (3개)</span>
         <span class="m456"><kbd>공중</kbd></span><span class="m456">공중 지원 (14명 처치하면 노란색)</span>
         <span class="m456"><kbd>야투경</kbd></span><span class="m456">야간투시경 켜기 / 끄기</span>
@@ -305,7 +313,7 @@
         <span class="m456"><kbd>/</kbd></span><span class="m456">야간투시경</span>
         <span class="m7"><kbd>U</kbd> · <kbd>I</kbd> · <kbd>O</kbd></span><span class="m7">물약: 치유 · 신속 · 적이 보임</span>
         <span class="m7"><kbd>N</kbd></span><span class="m7">지도 크게</span>
-        <span><kbd>Q</kbd> · 휠</span><span>이전 무기 · 다음 무기</span>
+        <span>휠</span><span>다음 무기</span>
         <span><kbd>X</kbd> · <kbd>Tab</kbd></span><span>무기 버리기 · 인벤토리</span>
         <div class="hd">마우스가 없을 때</div>
         <span><kbd>F</kbd> · <kbd>E</kbd></span><span>사격 · 조준 켜기 / 끄기</span>

@@ -168,7 +168,7 @@ export class Mission4 extends Mission3 {
   }
   splash(pos, R, dInf, dVeh, src, dv) { super.splash(pos, R, dInf, dVeh, src, dv); if (this.fun && dInf > 90) this.fun.boomAt(pos, Math.min(4.5, R * 0.6), src === 'player' || src === 'playerTank'); }
   // supplies fall ahead of you a few seconds after a checkpoint (alone only: in a room everybody would see his own crate)
-  unlockCp(i, silent = false) { const was = this.cpIndex; super.unlockCp(i, silent); if (this.cpIndex > was && !silent && i > 0 && i < this.CPS.length - 1 && !this.g.mp && this.g.map !== 5) this.supT = 6; }
+  unlockCp(i, silent = false) { const was = this.cpIndex; super.unlockCp(i, silent); if (this.cpIndex > was && !silent && i > 0) this.g.player.takeInsert(1); if (this.cpIndex > was && !silent && i > 0 && i < this.CPS.length - 1 && !this.g.mp && this.g.map !== 5) this.supT = 6; }
   nextStop() { return this.cpObjs && this.cpObjs[this.cpIndex + 1]; }
   supplies(dt) { const g = this.g, p = g.player; if (!(this.supT > 0) || (this.supT -= dt) > 0) return; const c = this.nextStop(); this.supT = !c || (p.alive && !p.zip && !p.aboard && !p.inJet && !p.underground && !(g.intro && g.intro.active) && this.fun.supply(p.pos, c)) ? 0 : 2; }
   // one AR-INF per game, never at the same place: somewhere on the second half of the way, off the usual finds. In a room everybody finds it at the same place

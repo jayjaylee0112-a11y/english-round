@@ -11,22 +11,22 @@ export const INFO = {
   5: { mode: 'origin', ch: 'CHAPTER 0', no: '0장', ko: '캠프 페이지 탈출', en: 'ESCAPE FROM CAMP PAGE', place: '강원도 양구', time: '8~10분', stars: 2, brief: '밤사이 북한군이 내려왔다. 분대원 다섯 명과 사격선을 지키고, 헬기가 오면 탈출하라.',
     lines: [['Hold the line until the helicopter comes.', '헬기가 올 때까지 이 선을 지켜라.'], ['The first night, we lost everything but each other.', '첫날 밤, 우리는 서로 말고는 모든 것을 잃었다.'], ['Nobody gets left behind. Nobody.', '아무도 두고 가지 않는다. 아무도.'], ['Snow covered the runway. We stayed.', '눈이 활주로를 덮었다. 우리는 남았다.']],
     plan: [['사격선 지키기', '분대원 5명과 함께 북한군 약 100명의 돌격을 막아요.'], ['헬기장까지 후퇴', '방어선이 무너지면 물러나요. 적이 30명씩 계속 오고, 가끔 60명이 한꺼번에 와요.'], ['마지막 헬기', `헬기가 오면 옆에서 ${k('Z', '행동')} 로 타요. 250 m를 벗어나면 성공!`]],
-    tips: [`총알이 많이 날아오면 ${k('V', '방패')} 로 방패를 세우고 ${k('C', '앉기')} 로 앉아요.`, '빨간 드럼통을 쏘면 터져서 여러 명을 한 번에 막아요.', `14명을 쓰러뜨리면 ${k('Y', '공중')} 로 공중 지원을 불러요.`],
+    tips: [`총알이 많이 날아오면 ${k('V', '방패')} 로 방패를 세우고 ${k('C', '앉기')} 로 앉아요.`, `${k('Q', '인서트')} 로 세라믹 인서트를 조끼에 끼워요. 하늘색 칸이 총알을 먼저 막아요.`, '빨간 드럼통을 쏘면 터져서 여러 명을 한 번에 막아요.', `14명을 쓰러뜨리면 ${k('Y', '공중')} 로 공중 지원을 불러요.`],
     win: ['We are still here. We held the line.', '우리는 살아남았다. 끝까지 지켜 냈다.'] },
   4: { mode: 'origin', ch: 'CHAPTER 1-1', no: '1-1장', ko: '서울 탈환', en: 'TAKE BACK SEOUL', place: '서울 용산 → 시청', time: '13~15분', stars: 4, brief: 'C-17에서 뛰어내려 용산에 내린다. 남산을 지나 서울광장까지, 빼앗긴 도시를 되찾아라.',
     lines: [['We are going home. We are taking Seoul back.', '집으로 간다. 서울을 되찾는다.'], ['This street used to be full of people.', '이 거리는 사람들로 가득했다.'], ['The tower is still standing. So are we.', '탑은 아직 서 있다. 우리도 그렇다.'], ['Turn the lights of the city back on.', '이 도시의 불을 다시 켜자.']],
     plan: [['밤하늘 강하', `C-17에서 뛰어내려요. 낙하산은 250 m에서 저절로 펴져요.`], ['박물관 방어', '착지하면 북한군 약 100명이 한 번에 밀려와요.'], ['남산으로', '용산을 지나 케이블카를 타고 올라가요. 승강장 옥상의 저격수를 잡고 첫 번째 코어를 부숴요.'], ['아파트', '케이블카로 세종대로에 내려, 아파트를 1층부터 옥상까지 올라가 저격수를 잡아요.'], ['서울광장', '정전된 시청역을 손전등만 켜고 지나가 두 번째 코어를 부수면 승리!']],
-    tips: [`바닥의 노란 화살표가 길이에요.`, `눈보라가 오면 ${k('/', '야투경')} 로 야간투시경을 써요.`, `전차가 노리면 엄폐하고, RPG 3발이면 부서져요.`, '길가의 빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 주황색 낙하산으로 보급품이 떨어져요.'],
+    tips: [`바닥의 노란 화살표가 길이에요.`, `${k('Q', '인서트')} 로 세라믹 인서트를 조끼에 끼워요. 하늘색 칸이 총알을 먼저 막아요.`, `눈보라가 오면 ${k('/', '야투경')} 로 야간투시경을 써요.`, `전차가 노리면 엄폐하고, RPG 3발이면 부서져요.`, '길가의 빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 주황색 낙하산으로 보급품이 떨어져요.'],
     win: ['The lights of Seoul are on again.', '서울의 불이 다시 켜졌다.'] },
   6: { mode: 'origin', ch: 'CHAPTER 1-2', no: '1-2장', ko: '인천 탈환', en: 'THE INCHEON LANDING', place: '영종도 · 인천국제공항', time: '12~14분', stars: 4, brief: '항공모함에서 출발해 마시안 해변에 상륙한다. 공항을 되찾아 사람들에게 돌아갈 길을 열어라.',
     lines: [['The sea is cold. The beach is waiting.', '바다는 차갑고, 해변은 기다린다.'], ['One airport. One morning. One chance.', '공항 하나. 아침 하나. 기회도 한 번.'], ['They were waiting for a plane that never came.', '그들은 오지 않는 비행기를 기다리고 있었다.'], ['We came back for them.', '우리는 그들을 위해 돌아왔다.']],
     plan: [['갑판에서 출발', '상륙정을 타면 마시안 해변, 헬기를 타면 공항고속도로로 가요. KF-16 전투기도 탈 수 있어요.'], ['보호막 끄기', '레이더 기지나 톨게이트를 먼저 점령해야 터미널의 보호막이 풀려요.'], ['제1여객터미널', '코어를 부수고 60초 동안 지키면 승리!']],
-    tips: ['해변에서는 멈추지 말고 엄폐물 사이로 뛰어요.', `눈보라가 오면 ${k('/', '야투경')} 로 야간투시경을 써요.`, `톨게이트에서는 적 전차에 ${k('Z', '행동')} 로 올라타 빼앗을 수 있어요.`, `14명을 쓰러뜨리면 ${k('Y', '공중')} 로 공중 지원을 불러요.`, '빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 보급품이 떨어져요.'],
+    tips: ['해변에서는 멈추지 말고 엄폐물 사이로 뛰어요.', `${k('Q', '인서트')} 로 세라믹 인서트를 조끼에 끼워요. 하늘색 칸이 총알을 먼저 막아요.`, `눈보라가 오면 ${k('/', '야투경')} 로 야간투시경을 써요.`, `톨게이트에서는 적 전차에 ${k('Z', '행동')} 로 올라타 빼앗을 수 있어요.`, `14명을 쓰러뜨리면 ${k('Y', '공중')} 로 공중 지원을 불러요.`, '빨간 드럼통을 쏘면 크게 터져요. 체크포인트를 지나면 앞쪽에 보급품이 떨어져요.'],
     win: ['The flag is back over the airport.', '공항에 태극기가 다시 올랐다.'] },
   7: { mode: 'clash', ch: 'CLASH', no: '맵 1', card: '디에이치 자이 개포', ko: '전갈부대: 훈련', en: 'THE TRAINING GROUND', place: '디에이치 자이 개포', time: '2~9분', stars: 5, brief: '전쟁 전, 한국을 본떠 만든 비밀 훈련장. 60명이 뛰어내리고 한 명만 남는다.',
     lines: [['Sixty jump. One walks home.', '60명이 뛰어내리고, 한 명만 걸어서 돌아간다.'], ['Before the war, there was a training ground.', '전쟁이 시작되기 전, 훈련장이 있었다.'], ['Learn the streets. Trust no window.', '거리를 외워라. 어떤 창문도 믿지 마라.'], ['It was only practice. Until it wasn’t.', '그저 연습이었다. 그날이 오기 전까지는.']],
     plan: [['원하는 곳에 낙하', `헬기가 맵을 가로질러 날아요. ${k('Space', '낙하!')} 로 뛰어내리면 낙하산은 저절로 펴져요. 옥상에 내려도 돼요. 가진 건 권총 한 자루!`], ['무기와 물약 찾기', `건물 1층과 열린 층에 있어요. ${k('U', '브로멜라인')} 치유 · ${k('I', '베타알라닌')} 신속 · ${k('O', '루테인 +')} 적이 빛나 보여요.`], ['자기장 안으로', `지도<span class="kK">(<kbd>N</kbd>)</span>의 하얀 원 안으로 들어가요. 밖에서는 체력이 줄어요.`], ['마지막 한 명', '개인전은 마지막 한 명, 팀전은 마지막 한 팀이 이겨요. 빈자리는 봇이 채워요.']],
-    tips: ['가장 좋은 총은 THE H 단지에 많아요.', `낮은 건물은 사다리, 높은 동은 엘리베이터나 짚라인. 전차와 험비는 ${k('Z', '행동')} 로 타요.`, '총을 쏘면 소리를 듣고 상대가 몰려와요.', '<b style="color:#4db2ff">파란 화살표</b>는 우리 편, <b style="color:#ff6a55">빨간 표시</b>는 적이에요.', '보급 상자, 주황색 점프대, 지도의 "?"(809동)도 찾아보세요.'],
+    tips: ['가장 좋은 총은 THE H 단지에 많아요.', `건물에서 세라믹 인서트를 찾아 ${k('Q', '인서트')} 로 끼워요. 총을 많이 들면 느려져요.`, `낮은 건물은 사다리, 높은 동은 엘리베이터나 짚라인. 전차와 험비는 ${k('Z', '행동')} 로 타요.`, '총을 쏘면 소리를 듣고 상대가 몰려와요.', '<b style="color:#4db2ff">파란 화살표</b>는 우리 편, <b style="color:#ff6a55">빨간 표시</b>는 적이에요.', '보급 상자, 주황색 점프대, 지도의 "?"(809동)도 찾아보세요.'],
     win: ['You are the last one standing.', '마지막까지 서 있는 사람은 너다.'] },
 };
 // the two games. A card without a number is a mission that is still to come
@@ -83,8 +83,8 @@ export function setupMenu(game, { settings, save, soloMode, version, test }) {
   }
   // ---------- music: one song for the menu and the rooms, after the first click ----------
   const T = song('menu_song'); let mute = had('menuMute') === '1', woke = false, mt = null;
-  const mTxt = () => { for (const e of document.querySelectorAll('.mMusic')) e.textContent = mute ? '♪ 음악 꺼짐' : '♪ 음악 켜짐'; }, quiet = () => { clearInterval(mt); mt = null; T.stop(); };
-  const loud = () => { if (mute || mt || test) return; const f = () => { if (game.state !== 'menu') { quiet(); return; } if (document.hidden) T.stop(); else T.play(); }; mt = setInterval(f, 400); f(); };
+  const mTxt = () => { for (const e of document.querySelectorAll('.mMusic')) e.textContent = mute ? '♪ 음악 꺼짐' : '♪ 음악 켜짐'; }, quiet = fast => { clearInterval(mt); mt = null; T.stop(fast); }; game.song = T;
+  const loud = () => { if (mute || mt || test) return; const f = () => { if (game.state !== 'menu') { quiet(true); return; } if (document.hidden) T.stop(); else T.play(); }; mt = setInterval(f, 400); f(); };
   const music = () => { mute = !mute; put('menuMute', mute ? '1' : '0'); mTxt(); initAudio(); setVolume(settings.volume); mute ? quiet() : loud(); }; $('mMusic').classList.add('mMusic'); $('mMusic').onclick = music; mTxt();
   addEventListener('pointerup', e => { if (game.state !== 'menu' || (e.target && e.target.closest && e.target.closest('#btnStart, #lbStart, .mMusic'))) return; if (!woke) { woke = true; initAudio(); setVolume(settings.volume); } loud(); });
   $('mFull').onclick = () => { const d = document.documentElement; try { document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen && d.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { /* iPhone */ } }; if (!document.documentElement.requestFullscreen) $('mFull').style.display = 'none';
@@ -97,7 +97,7 @@ export function setupMenu(game, { settings, save, soloMode, version, test }) {
   const U = {
     card, music, mTxt, get busy() { return !!ct; },
     show() { open('', false); facts(); cards(); diff(); li = 0; say(); clearInterval(lt); lt = setInterval(() => { if (game.state === 'menu' && !document.hidden) say(); }, 7500); loud(); $('menu').classList.remove('hidden'); body.classList.remove('stopped'); },
-    hide() { quiet(); clearInterval(lt); $('menu').classList.add('hidden'); }, open,
+    hide() { quiet(true); clearInterval(lt); $('menu').classList.add('hidden'); }, open,
     pause(on) { if (on) { $('pauseSet').append(box); $('pauseBonus').innerHTML = goalHtml(F.goals); $('btnQuit').textContent = game.mp ? '방 나가기' : '메인 메뉴'; $('btnRestart').style.display = game.mp ? 'none' : ''; } else setHome.append(box); $('pause').classList.toggle('hidden', !on); body.classList.toggle('stopped', on); },
     // R: what feats.finish() found out (nothing for the host of a room)
     result(win, title, R) {

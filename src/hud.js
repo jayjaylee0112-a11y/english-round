@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 import { heightAt } from './world.js';
 import { WEAPONS } from './player.js';
+import { PLATE, WORN, CARRY, FIT } from './ceramic.js';
 import { sfx } from './audio.js';
 
 const cleanTxt = s => String(s || '').replace(/[<>&]/g, '');
@@ -15,6 +16,7 @@ export class HUD {
       cap: $('capture'), capFill: $('capFill'), capText: $('capText'), tankWarn: $('tankWarn'), slots: $('slots'), hotbar: $('hotbar'), inv: $('invPanel'), invGrid: $('invGrid'), pick: $('pickPrompt') };
     this.invSig = ''; this.invOpen = false;
     this.bannerT = 0; this.toastT = 0;
+    this.ap = [...document.querySelectorAll('#armor .ap')].map(b => ({ b, i: b.firstElementChild })); this.armN = $('armorN'); this.armQ = $('armorQ'); this.slow = $('slow'); this.load = $('invLoad');
     this.buildCompass(); this.ghost = 100; this.fpsAcc = 0; this.fpsN = 0;
   }
   buildCompass() {
@@ -28,7 +30,7 @@ export class HUD {
   html(el, s) { if (el._h !== s) { el._h = s; el.innerHTML = s; } }   // touch the page only when something changed
   text(el, s) { s = String(s); if (el._t !== s) { el._t = s; el.textContent = s; } }
   hitmarker(kill, head) { this.hmT = kill ? 0.35 : 0.15; const c = kill ? 'kill' : head ? 'head' : ''; if (this.el.hm.className !== c) this.el.hm.className = c; }
-  damageFrom(pos) { this.vig = Math.min(1, this.vig + 0.45); this.dmg.push({ pos: pos.clone(), t: 1.2 }); }
+  damageFrom(pos, red = 0.45) { this.vig = Math.min(1, this.vig + red); this.dmg.push({ pos: pos.clone(), t: 1.2 }); }
   // a new round: nothing of the last one stays on the screen
   fresh() { this.bannerT = this.toastT = 0; this.el.banner.classList.remove('show'); this.el.toast.classList.remove('show'); this.el.feed.innerHTML = ''; this.dmg.length = 0; this.vig = 0; this.ghost = 100; this.fpsSum = this.fpsCnt = 0; if (this.invOpen) this.toggleInv(); }
   kill(name, head, by = 'player', vehicle = false, killer = null) {
@@ -38,10 +40,25 @@ export class HUD {
     name = cleanTxt(name); d.innerHTML = `${who} <span class="gun">${gun}${head ? ' <i>✚ 헤드샷</i>' : ''}</span> <b class="${by === 'foe' ? 'ally' : 'foe'}">${name}</b>`;
     this.el.feed.prepend(d); while (this.el.feed.children.length > 5) this.el.feed.lastChild.remove(); setTimeout(() => d.classList.add('out'), 3500); setTimeout(() => d.remove(), 4200);
   }
+  // ceramic inserts: three bars over the health, each one is an insert; how many are left in the bag
+  armor(p) {
+    const fit = p.fitT > 0 && p.fitT > FIT * 0.3 ? 1 - (p.fitT - FIT * 0.3) / (FIT * 0.7) : 0, to = Math.min(PLATE * WORN, p.armor + PLATE * fit);
+    for (let i = 0; i < WORN; i++) { const a = this.ap[i]; this.css(a.i, 'transform', `scaleX(${(Math.max(0, Math.min(1, to / PLATE - i))).toFixed(2)})`); }
+    this.text(this.armN, p.spare); const ask = p.spare > 0 && p.armor <= PLATE * (WORN - 1) && !(p.fitT > 0); if (this.armAsk !== ask) { this.armAsk = ask; this.armQ.classList.toggle('ask', ask); } if (this.armNone !== !p.spare) { this.armNone = !p.spare; this.armQ.classList.toggle('none', !p.spare); }
+    const s = Math.round((1 - p.pace) * 100), low = s >= 8 && !p.inVehicle && !p.inJet; this.see(this.slow, low); if (low) this.text(this.slow, `속도 −${s}%`);
+  }
+  blink(c) { const e = this.ap[0].b.parentNode; e.classList.remove('hit', 'crack', 'up'); void e.offsetWidth; e.classList.add(c); }
+  armorHit(broke) { const n = performance.now(); if (!broke && n - (this.armT || 0) < 160) return; this.armT = n; this.blink(broke ? 'crack' : 'hit'); }
+  armorUp() { this.blink('up'); }
+  // the line on top of the bag: why you are slow
+  loadLine(p) {
+    const a = Math.round((1 - p.loadPace) * 100), b = Math.round((1 - p.hurtPace) * 100), s = Math.round((1 - p.pace) * 100);
+    this.html(this.load, `<span>총 무게 <b>${p.kg.toFixed(1)} kg</b></span><span>이동 속도 <b class="${s >= 8 ? 'bad' : ''}">${100 - s}%</b></span><span>총 무게 때문에 <b class="${a ? 'bad' : ''}">−${a}%</b></span><span>부상 때문에 <b class="${b ? 'bad' : ''}">−${b}%</b></span><span>세라믹 인서트 <b>조끼 ${Math.ceil(p.armor / PLATE)}/${WORN} · 가방 ${p.spare}/${CARRY}</b></span>`);
+  }
   toggleInv() { this.invOpen = !this.invOpen; this.el.inv.classList.toggle('show', this.invOpen); this.invSig = ''; }
   ammoText(w) { return w.type === 'rpg' ? `${w.mag} | ${w.reserve}` : `${w.mag} | ${w.reserve}`; }
   renderInv(p) {
-    p.saveCur();
+    p.saveCur(); if (this.invOpen) this.loadLine(p);
     const sig = p.cur + '|' + p.inv.map(w => w ? w.type + w.mag + '/' + w.reserve : '-').join(',') + this.invOpen;
     if (sig === this.invSig) return; this.invSig = sig;
     /* a shot changes one number, not the whole bar */ const form = p.cur + '|' + p.inv.map(w => w ? w.type : '-').join(','); if (form === this.invForm && !this.invOpen) { p.inv.forEach((w, i) => { if (w) this.text(this.el.hotbar.children[i].lastChild, w.mag + '|' + w.reserve); }); return; } this.invForm = this.invOpen ? '' : form;
@@ -50,7 +67,7 @@ export class HUD {
       if (!w) return `<div class="ic empty"><em>${i + 1}</em><span>빈 칸</span></div>`;
       const d = WEAPONS[w.type];
       const stat = w.type === 'rpg' ? '대전차 로켓 · 차량에 큰 피해' : `피해 ${d.dmg} · 연사 ${Math.round(60 / d.rof)}발/분`;
-      return `<div class="ic${i === p.cur ? ' on' : ''}"><em>${i + 1}</em><b>${d.name}</b><span>${stat}</span><i>탄약 ${this.ammoText(w)}</i></div>`;
+      return `<div class="ic${i === p.cur ? ' on' : ''}"><em>${i + 1}</em><b>${d.name}</b><span>${stat} · ${d.kg} kg</span><i>탄약 ${this.ammoText(w)}</i></div>`;
     }).join('');
   }
   objective(text, n, total) { this.text(this.el.objText, text); this.text(this.el.objStep, `작전 목표 ${n}/${total}`); this.el.obj.classList.remove('flash'); void this.el.obj.offsetWidth; this.el.obj.classList.add('flash'); }
@@ -68,7 +85,7 @@ export class HUD {
     if (this.toastT > 0 && (this.toastT -= realDt) <= 0) E.toast.classList.remove('show');
     this.fpsAcc += realDt; this.fpsN++; if (this.fpsAcc > 0.5) { const f = this.fpsN / this.fpsAcc; this.text(E.fps, Math.round(f) + ' FPS'); this.fpsAcc = 0; this.fpsN = 0; if (g.state === 'play' && g.elapsed > 3) { this.fpsSum = (this.fpsSum || 0) + f; this.fpsCnt = (this.fpsCnt || 0) + 1; } }
     if (g.state === 'menu') return;
-    this.targets(g); this.health(p, dt); this.gun(p); this.renderInv(p);
+    this.targets(g); this.health(p, dt); this.armor(p); this.gun(p); this.renderInv(p);
     const pick = this.pickText(p); this.see(E.pick, !!pick); if (pick) this.html(E.pick, pick);
     this.text(E.gren, '× ' + p.grenades); this.aim(p, dt); this.danger(p, dt, realDt); this.compass(p);
     const left = g.mission && g.mission.enemyLeft ? g.mission.enemyLeft() : g.enemies.filter(e => !e.dead).length + (g.mission ? g.vehicles.filter(v => v.team === 'enemy' && v.active && !v.dead).length : 0); this.text(E.left, left);
@@ -144,6 +161,6 @@ export class HUD {
   hint(p) {
     const tv = p.inVehicle; if (p.inJet || !p.alive) return ''; if (tv) return tv.gun !== 'mg' && p.tankCd > 0 ? '주포 장전 중…' : '';
     if (p.weapon === 'rpg') return p.rpgReload > 0 ? 'RPG 장전 중…' : !p.rpgLoaded && !p.rpgAmmo ? '로켓 없음 — 탄약 상자를 찾아라' : '';
-    return p.weapon === 'none' ? '' : p.reloading > 0 ? '재장전 중…' : p.mag === 0 && p.reserve === 0 ? '탄약 없음 — 다른 무기로 바꿔라 (Q)' : p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25)) && p.reserve > 0 ? '<kbd>R</kbd> 재장전' : '';
+    return p.weapon === 'none' ? '' : p.reloading > 0 ? '재장전 중…' : p.mag === 0 && p.reserve === 0 ? '탄약 없음 — 다른 무기로 바꿔라' : p.mag <= Math.max(1, Math.floor(p.wdef.mag * 0.25)) && p.reserve > 0 ? '<kbd>R</kbd> 재장전' : '';
   }
 }
