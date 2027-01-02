@@ -5,7 +5,7 @@ import { toonRamp } from './assets.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { propMat } from './world3.js';
 import { rectPoly, pointInPoly } from './world.js';
-import { FACT4, CPS4, ROUTE4, keepOpen } from './route4.js';
+import { FACT4, CPS4, ROUTE4, HALLS4, keepOpen } from './route4.js';
 import { SHOP, SignSoup, shopRow, dressSpot, box as sbox } from './shops.js';
 import { roofDress4 } from './deco45.js';
 import { roadDetail, facade, car, carColor } from './street.js';
@@ -54,7 +54,7 @@ function flatSites() {
   // temporary airstrip west of the museum: a long flat band (capsule)
   let hs = 0; for (let k = 0; k <= 10; k++) hs += rawH(STRIP.x, STRIP.z0 + (STRIP.z1 - STRIP.z0) * k / 10) / 11; s.push([STRIP.x, (STRIP.z0 + STRIP.z1) / 2, 42, hs, STRIP]);
   s.push([-270, -402, 70, rawH(-270, -402)]);   // subway station block
-  s.push([503, -1286, 19, 122.45]);   // the upper cable car station (tower4.js) and the place in front of it
+  for (const [h, r] of [[HALLS4.up, 27], [HALLS4.low, 18], [HALLS4.land, 18]]) s.push([h.x, h.z, r, h.F0 - 0.35]);   // level ground under the cable car stations (ropeway.js)
   return s;
 }
 // cached on a 2 m lattice (filled lazily, bilinear between corners): everything that asks for the ground gets the same answer, fast

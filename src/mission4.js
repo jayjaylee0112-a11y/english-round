@@ -11,10 +11,11 @@ import { addBuddy, squadHp, squadBar } from './miller.js';
 import { Drums } from './fun5.js';
 
 const V3 = (x, z, y) => new THREE.Vector3(x, y ?? heightAt(x, z), z);
-import { STATION, UNDER_PATH, underStation } from './station.js';
+import { STATION, UNDER_PATH, SEWER_PATH, underStation } from './station.js';
+import { CaveIn } from './cavein.js';
 import { BLOCKS, inBlock } from './tower4.js';
 import { noteCount, PAGES } from './notes.js';
-import { ROUTE4, FACT4, CPS4, NK_TANKS4, ROK_TANKS4, JEEPS4, TOP_RI4, ZIPS4, ESCORT4 } from './route4.js';
+import { ROUTE4, FACT4, CPS4, NK_TANKS4, ROK_TANKS4, JEEPS4, TOP_RI4, ZIPS4, ESCORT4, HANG, HALLS4, inHall } from './route4.js';
 
 // ---------- route guide: glowing chevrons on the ground from the player to the next objective ----------
 export class RouteGuide {
@@ -37,17 +38,12 @@ export class RouteGuide {
     let k = 1, left = Math.min(9, 3 + bd * 0.6); while (k < pts.length - 1) { const [x0, z0] = pts[k], [x1, z1] = pts[k + 1], L = Math.hypot(x1 - x0, z1 - z0); if (L > left) { pts[k] = [x0 + (x1 - x0) * left / L, z0 + (z1 - z0) * left / L]; break; } left -= L; pts.splice(k, 1); }
     this.pts = pts; this.deep = false;
   }
-  // through the City Hall station: from the nearest point of the underground line to the plaza
-  planUnder(p) {
-    const U = UNDER_PATH; let bi = 0, bd = 1e9, bx = 0, bz = 0; for (let i = 0; i < U.length - 1; i++) { const [ax, az] = U[i], [cx, cz] = U[i + 1], dx = cx - ax, dz = cz - az, t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz))), x = ax + dx * t, z = az + dz * t, d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; bi = i; bx = x; bz = z; } }
-    this.pts = [[p.x, p.z], [bx, bz], ...U.slice(bi + 1)]; this.deep = true;
-  }
   update(dt, p) {
-    if (!this.on) { this.mesh.count = 0; return; } this.t += dt; const floor = (x, z) => { const u = this.deep ? underFloor(x, z) : null; return u === null ? heightAt(x, z) : u; }; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    if (!this.on) { this.mesh.count = 0; return; } this.t += dt; const floor = (x, z) => { const u = this.deep ? underFloor(x, z, p.y) : null; return u === null ? heightAt(x, z) : u; }; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
     const step = this.pts[1] && this.pts[1][2] !== undefined ? 2 : 4, phase = (this.t * 6) % step; let n = 0, acc = -phase + 3;
     for (let k = 0; k < this.pts.length - 1 && n < this.N; k++) { const [ax, az, ay] = this.pts[k], [bx, bz, by] = this.pts[k + 1], high = ay !== undefined && by !== undefined; const L = Math.hypot(bx - ax, bz - az); if (L < 0.01) continue; const yaw = Math.atan2(bx - ax, bz - az); q.setFromAxisAngle(up, yaw);
       while (acc < L && n < this.N) { const x = ax + (bx - ax) * acc / L, z = az + (bz - az) * acc / L; const d = Math.hypot(x - p.x, z - p.z);
-        m.compose(new THREE.Vector3(x, high ? ay + (by - ay) * acc / L + 0.16 : floor(x, z) + (this.deep ? 0.12 : 0.28), z), q, new THREE.Vector3(1, 1, 1).multiplyScalar(1 + Math.min(1.5, d / 120))); this.mesh.setMatrixAt(n, m);
+        m.compose(new THREE.Vector3(x, high ? ay + (by - ay) * acc / L + 0.16 : floor(x, z) + (this.deep ? 0.12 : 0.28), z), q, new THREE.Vector3(1, 1, 1).multiplyScalar((this.slim ? 0.4 : 1) + Math.min(1.5, d / 120))); this.mesh.setMatrixAt(n, m);
         const f = Math.max(0.25, 1 - d / 420); col.setRGB(f, f * 0.78, f * 0.23); this.mesh.setColorAt(n, col); n++; acc += step; }
       acc -= L; }
     this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
@@ -89,7 +85,7 @@ export class Mission4 extends Mission3 {
   }
   roofMan(r) { const g = this.g, e = this.unit('nk', r.x, r.z, r.yaw, { name: '북한군 옥상 소총수', hold: true, crouch: true, accuracy: 0.6, damage: 6, range: 70, alertAlways: true, noGrenade: true, y: r.y }); e.pos.y = r.y; e.roofY = r.y; e.hp = 70; g.enemies.push(e); g.scene.add(e.root); return e; }
   popUp(c, n) {
-    const g = this.g, eye = c.clone().setY(c.y + 1.5), under = underStation(c.x, c.y, c.z); let spot = null;
+    const g = this.g, eye = c.clone().setY(c.y + 1.5), under = underStation(c.x, c.y, c.z); let spot = null; if (this.cave && this.cave.inside(c)) return null;   /* nobody comes into the sewer */
     if (under) { const L = STATION.pops.filter(([x, z, y]) => { const d = Math.hypot(x - c.x, z - c.z); return Math.abs(y - c.y) < 4 && d > 11 && d < 75; }).sort(() => Math.random() - 0.5); const hid = L.find(([x, z, y]) => !g.los(eye, new THREE.Vector3(x, y + 1.4, z))); const q = hid || L.find(([x, z]) => Math.hypot(x - c.x, z - c.z) > 24); if (q) spot = { x: q[0], z: q[1], y: q[2], r: 1.2 }; }
     else for (let t = 0; t < 22 && !spot; t++) { const a = Math.random() * 6.283, d = 24 + Math.random() * 30, x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d, y = heightAt(x, z); if (Math.abs(y - c.y) > 9 || this.insideBuilding(x, z)) continue; if (t < 17 && g.los(eye, new THREE.Vector3(x, y + 1.4, z))) continue; if (t >= 17 && d < 38) continue; spot = { x, z, y: undefined, r: 2.6 }; }
     if (!under && Math.random() < 0.3) { const L = (this.roofs || []).filter(r => { const d = Math.hypot(r.x - c.x, r.z - c.z); return d > 16 && d < 48 && !this.g.enemies.some(e => !e.dead && e.roofY !== undefined && Math.hypot(e.pos.x - r.x, e.pos.z - r.z) < 3); }); if (L.length) { const r = L[(Math.random() * L.length) | 0], e = this.roofMan(r); e.popup = true; e.sleep = false; e.rise(1.1); return { x: r.x, z: r.z, n: 1, under: false, roof: true }; } }
@@ -101,35 +97,55 @@ export class Mission4 extends Mission3 {
   get playerDmg() { const k = this.cpIndex; return k < 1 ? 0.28 : k >= CP.cable && k < CP.station ? 0.5 : 0.42; }   // measured with a test bot: the human wave killed it twice a game, the road from the cable to Sejong-daero never did
   isDeep() { const p = this.g.player.pos; return underStation(p.x, p.y, p.z) && p.y < heightAt(p.x, p.z) - 24; }
   enemyLeft() { const g = this.g, p = g.player.pos; let n = 0; for (const e of g.enemies) if (!e.dead && (e.wave || Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 170)) n++; return n; }
-  metaExtra() { const S = this.g.storm; return { sq: squadHp(this.buddies), ...(this.blk ? { bk: (this.blk.roof ? 1 : 0) | (this.blk.apt ? 2 : 0) } : {}), ...(S ? { st: S.on ? 1 : 0 } : {}) }; }
-  applyExtra(m) { if (m.sq) this.sq = m.sq; if (m.bk !== undefined && this.blk) { if (m.bk & 1) this.setBlk('roof'); if (m.bk & 2) this.setBlk('apt'); } const S = this.g.storm; if (S && m.st !== undefined && !(this.g.intro && this.g.intro.active)) { if (m.st && !S.on) S.start(); else if (!m.st && S.on) S.stop(); } }
+  metaExtra() { const S = this.g.storm; return { sq: squadHp(this.buddies), ...(this.blk ? { bk: (this.blk.roof ? 1 : 0) | (this.blk.apt ? 2 : 0) | (this.cave && this.cave.down ? 4 : 0) } : {}), ...(S ? { st: S.on ? 1 : 0 } : {}) }; }
+  applyExtra(m) { if (m.sq) this.sq = m.sq; if (m.bk !== undefined && this.blk) { if (m.bk & 1) this.setBlk('roof'); if (m.bk & 2) this.setBlk('apt'); if (m.bk & 4 && this.cave && !this.cave.down) this.cave.fall(this.t > 4); } const S = this.g.storm; if (S && m.st !== undefined && !(this.g.intro && this.g.intro.active)) { if (m.st && !S.on) S.start(); else if (!m.st && S.on) S.stop(); } }
   // ---- houses to clear floor by floor (tower4.js): the way goes on when the marksmen on the roof are down ----
   setupBlocks() {
-    const g = this.g; this.blk = { roof: false, apt: false }; this.snip = { roof: [], apt: [] }; if (g.mp && g.mp.isClient) return;
+    const g = this.g; this.blk = { roof: false, apt: false }; this.motor = false; this.snip = { roof: [], apt: [] }; if (g.details.rope) { g.details.rope.set(0, 0); g.details.rope.set(1, 0); } if (g.mp && g.mp.isClient) return;
     for (const B of BLOCKS) for (const m of B.men) { const e = this.unit('nk', m.x, m.z, m.yaw, { name: '북한군 수비병', hold: true, crouch: false, accuracy: 0.7, damage: 7, range: 45, alertAlways: !!m.cfg.sniper, noGrenade: true, y: m.y, ...m.cfg }); e.pos.y = m.y; e.blk = B.id; if (m.y > B.F(B.n) - 0.1) e.roofY = m.y; if (m.cfg.sniper) { e.hp = 130; this.snip[B.id].push(e); } g.enemies.push(e); g.scene.add(e.root); }
+    for (const m of g.details.rope.men) { const e = this.unit('nk', m.x, m.z, m.yaw, { name: '북한군 수비병', hold: true, crouch: false, accuracy: 0.7, damage: 7, range: 45, noGrenade: true, y: m.y, ...m.cfg }); e.pos.y = m.y; g.enemies.push(e); g.scene.add(e.root); }
   }
-  setBlk(id) { if (this.blk[id]) return; this.blk[id] = true; const B = BLOCKS.find(b => b.id === id); this.g.hud.banner(B.done[0], B.done[1]); sfx.objective(); }
+  setBlk(id) { if (this.blk[id]) return; this.blk[id] = true; const B = BLOCKS.find(b => b.id === id); this.g.hud.banner(B.done[0], B.done[1]); sfx.objective(); if (id === 'roof' && this.g.mp) this.motor = true; }   /* in a room somebody else starts the machine */
   blockDue() { return this.g.map === 4 && this.blk ? BLOCKS.find(b => b.cp === this.cpIndex && !this.blk[b.id]) || null : null; }
   locked(i) { const B = this.blockDue(); return !!B && i > B.cp; }
-  blockAt(p) { return this.g.map === 4 ? BLOCKS.find(b => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2 && p.y > b.F0 - 1.5) || null : null; }
+  blockAt(p) { return this.g.map === 4 ? BLOCKS.find(b => (b.has ? b.has(p.x, p.z) : Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2) && p.y > b.F0 - 1.5) || null : null; }
+  // the brick pipe of the sewer: nothing but crawling
+  tight(p) { return !!this.cave && p.alive && !p.climb && this.cave.tight(p.pos); }
+  // under a roof: no snow falls there
+  covered(p) { const B = this.blockAt(p); return B ? p.y < B.F(B.n) - 0.5 : this.g.map === 4 && (inHall(HALLS4.low, p.x, p.z, 1) || inHall(HALLS4.land, p.x, p.z, 1)); }
   blockTick(dt) { if (!this.blk || (this.blkT = (this.blkT || 0) - dt) > 0) return; this.blkT = 0.3; for (const id in this.snip) { const L = this.snip[id]; if (!L.length || this.blk[id]) continue; this.snip[id] = L.filter(e => !e.dead); if (!this.snip[id].length) this.setBlk(id); } }
-  // the yellow arrows inside: up the stairs, or back down when the roof is clear
-  planBlock(B, pos, up) {
-    const G = this.guide, P = B.path, y = pos.y; let bi = 0, bd = 1e9, q = P[0]; for (let i = 0; i < P.length - 1; i++) { const [ax, az, ay] = P[i], [bx, bz, by] = P[i + 1], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((pos.x - ax) * dx + (pos.z - az) * dz) / (dx * dx + dz * dz || 1))), h = ay + (by - ay) * t, d = Math.hypot(ax + dx * t - pos.x, az + dz * t - pos.z) + Math.abs(h - y) * 3; if (d < bd) { bd = d; bi = i; q = [ax + dx * t, az + dz * t, h]; } }
-    const me = [pos.x, pos.z, y]; G.deep = false; G.pts = up ? [me, q, ...P.slice(bi + 1)] : y > B.F(B.n) - 0.6 ? [me, ...(pos.z < B.z - B.d / 2 + 2.3 ? [P[P.length - 2]] : []), [B.rope.x, B.rope.z, B.F(B.n)]] : [me, q, ...P.slice(0, bi + 1).reverse()];
+  // where you are on a walking line: [the points still to come, those behind you], both from the nearest place on it
+  along(P, pos) {
+    let bi = 0, bd = 1e9, q = P[0]; for (let i = 0; i < P.length - 1; i++) { const [ax, az, ay] = P[i], [bx, bz, by] = P[i + 1], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((pos.x - ax) * dx + (pos.z - az) * dz) / (dx * dx + dz * dz || 1))), h = ay + (by - ay) * t, d = Math.hypot(ax + dx * t - pos.x, az + dz * t - pos.z) + Math.abs(h - pos.y) * 3; if (d < bd) { bd = d; bi = i; q = [ax + dx * t, az + dz * t, h]; } }
+    return [[q, ...P.slice(bi + 1)], [q, ...P.slice(0, bi + 1).reverse()]];
+  }
+  // the yellow arrows inside a house: along P, or without P the way out (from the roof: the rope)
+  planBlock(B, pos, P) {
+    const G = this.guide, me = [pos.x, pos.z, pos.y]; G.deep = false;
+    if (P && P !== B.path && B.panel && pos.y > B.F(1) + 0.5) { /* from the roof or the upper stairs: back down to the platforms first */ const L = this.along(B.path, pos)[1].filter(q => q[2] > B.F(1) - 0.1), h = L[L.length - 2] || L[L.length - 1]; if (h) { G.pts = [me, ...L.slice(0, -1), ...this.along(P, { x: h[0], y: h[2], z: h[1] })[0]]; return; } }
+    if (P) { G.pts = [me, ...this.along(P, pos)[0]]; return; }
+    const top = pos.y > B.F(B.n) - 0.6, stair = B.stair ? B.stair(pos.x, pos.z) : pos.z < B.z - B.d / 2 + 2.3; G.pts = top ? [me, ...(stair ? [B.top || B.path[B.path.length - 2]] : []), [B.rope.x, B.rope.z, B.F(B.n)]] : [me, ...this.along(B.path, pos)[1]];
+  }
+  // to a house from wherever you are, then inside along P
+  planTo(B, P, pos) {
+    const G = this.guide, [x, z] = P[0], d = Math.hypot(pos.x - x, pos.z - z), L = this.g.details.rope.land; if (this.blockAt(pos) === B || (d < 4 && (B.has || pos.z < B.z + B.d / 2 + 5))) { this.planBlock(B, pos, P); return; }
+    if (inHall(HALLS4.land, pos.x, pos.z, 1)) G.pts = [[pos.x, pos.z, pos.y], ...this.along(L, pos)[0], [x, z, P[0][2]]]; else if (d < 90) G.pts = [[pos.x, pos.z], [x, z], [P[1][0], P[1][1]]]; else { G.plan(pos, this.nearestRi({ x, z })); G.pts.push([x, z]); } G.deep = false;
   }
   useNear(p) {
     const g = this.g; if (g.notes && g.state === 'play') { const n = g.notes.near(p); if (n) return n; } if (g.map !== 4) return null;
-    const B = this.blockAt(p.pos); if (B && p.y > B.F(B.n) - 0.5 && Math.hypot(p.pos.x - B.rope.x, p.pos.z - B.rope.z) < 2) return { text: '밧줄로 내려가기', act: () => { p.climb = { B, t: 0, x0: p.pos.x, z0: p.pos.z, y0: p.y }; sfx.pickup(); } }; return null;
+    if (this.cave && this.cave.ladder(p)) return { text: '맨홀로 올라가기', act: () => this.cave.go(p) };
+    const B = this.blockAt(p.pos); if (B && p.y > B.F(B.n) - 0.5 && Math.hypot(p.pos.x - B.rope.x, p.pos.z - B.rope.z) < 2) return { text: '밧줄로 내려가기', act: () => { p.climb = { B, t: 0, x0: p.pos.x, z0: p.pos.z, y0: p.y }; sfx.pickup(); } };
+    if (B && B.panel && !this.motor && this.cpIndex >= CP.tower && Math.hypot(p.pos.x - B.panel.x, p.pos.z - B.panel.z) < 2 && Math.abs(p.y - B.panel.y) < 1) return { text: '케이블카 켜기', act: () => { if (!this.blk.roof) { g.hud.toast('승강장 옥상의 저격수를 먼저 잡아라'); return; } this.motor = true; sfx.click(); sfx.tankStart(); g.shake = Math.max(g.shake, 0.18); g.hud.banner('도심 케이블카 가동!', 'The cable is running — 파란 케이블카를 타라'); } };
+    return null;
   }
-  climbMove(p, dt, inp) {   // down the rope at the front of the house
-    const c = p.climb, B = c.B; c.t += dt; p.crouch = false; p.crouchK *= 0.8; p.proneK = 0; p.sprint = false; p.ads = inp.ads && !p.reloading; p.adsK += ((p.ads ? 1 : 0) - p.adsK) * Math.min(1, dt * 12); p.vel.set(0, 0, 0); p.vy = 0; p.airborne = false; p.underground = false; p.speed2d = 0;
+  climbMove(p, dt, inp) {   // down the rope at the front of the house, or up the ladder of the sewer
+    const c = p.climb, B = c.B; if (c.shaft) { this.cave.climb(p, dt, inp); return; } c.t += dt; p.crouch = false; p.crouchK *= 0.8; p.proneK = 0; p.sprint = false; p.ads = inp.ads && !p.reloading; p.adsK += ((p.ads ? 1 : 0) - p.adsK) * Math.min(1, dt * 12); p.vel.set(0, 0, 0); p.vy = 0; p.airborne = false; p.underground = false; p.speed2d = 0;
     const k = Math.min(1, c.t / 0.9), gy = heightAt(B.foot.x, B.foot.z), top = c.y0 + Math.sin(Math.min(1, k * 1.2) * Math.PI / 2) * 1.15; p.pos.x = c.x0 + (B.foot.x - c.x0) * k; p.pos.z = c.z0 + (B.foot.z - c.z0) * k; p.y = k < 1 ? top : Math.max(gy, top - (c.t - 0.9) * 6.5); p.pos.y = p.y; if (k >= 1 && p.y <= gy + 0.01) p.climb = null;
   }
   // soldiers inside the station only wake for somebody on their own floor, so the plaza and the tunnels never run at the same time
   updateSleep(e, force) {
     if ((this.g.map !== 4 && !(this.g.map === 6 && e.roofY !== undefined)) || !e.cfg.hold || e.cfg.y === undefined) return super.updateSleep(e, force);
-    const F = this.g.mp && this.g.mp.isHost ? this.g.mp.focusPts() : [this.g.player.pos], near = F.some(p => Math.abs(p.y - e.pos.y) < (this.g.map === 6 ? 120 : e.roofY !== undefined ? 24 : 13) && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < (this.g.map === 6 ? 130 : e.sleep ? 85 : 95));
+    const F = this.g.mp && this.g.mp.isHost ? this.g.mp.focusPts() : [this.g.player.pos], near = F.some(p => Math.abs(p.y - e.pos.y) < (this.g.map === 6 ? 120 : e.roofY !== undefined ? 24 : underStation(e.pos.x, e.pos.y, e.pos.z) && e.pos.x > -424 && e.pos.x < -412 ? 20 : 8.5) && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < (this.g.map === 6 ? 130 : e.sleep ? 85 : 95));
     if (near && (e.sleep || force)) { e.sleep = false; e.root.visible = true; if (!e.root.parent) this.g.scene.add(e.root); e.pos.y = e.roofY ?? groundAt(e.pos.x, e.pos.z, e.pos.y); } else if (!near && (!e.sleep || force)) nap(e, this.g);
   }
   // the wave waits out of sight until somebody is about to touch down (it used to reach the museum while you were still falling)
@@ -198,12 +214,12 @@ export class Mission4 extends Mission3 {
     // NK garrisons at the three strongpoints, ROK troops at the museum rally point
     const ring = (cx, cz, n, r, cfg) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + 0.3; let x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (this.insideBuilding(x, z)) { x = cx + Math.cos(a) * r * 0.5; z = cz + Math.sin(a) * r * 0.5; }
       const e = this.unit('nk', x, z, Math.atan2(-Math.cos(a), -Math.sin(a)) + Math.PI, { hold: true, crouch: false, accuracy: 0.85, range: 90, alertAlways: false, ...cfg }); g.enemies.push(e); g.scene.add(e.root); } };
-    ring(520, -1300, 7, 22, {}); ring(-560, -1860, 5, 20, {}); ring(-40, -915, 3, 12, {}); ring(-500, -1760, 2, 12, { name: '북한군 기관총수', drop: 'ci789' }); ring(-150, -650, 3, 14, {});
+    ring(520, -1300, 5, 22, {}); ring(-560, -1860, 5, 20, {}); ring(-40, -915, 3, 12, {}); ring(-500, -1760, 2, 12, { name: '북한군 기관총수', drop: 'ci789' }); ring(-150, -650, 3, 14, {});
     // riflemen on the low roofs along the way
     this.roofs = this.g.map === 4 ? roofSpots((x, z) => CLEAR4.some(([a, b, r]) => Math.hypot(a - x, b - z) < r + 6)) : [];
     { let k = 0; for (const r of this.roofs) { if (r.k % 3) continue; this.roofMan(r); if (++k >= 14) break; } }
     // 시청역 underground fortress + Seoul Plaza defence lines
-    for (const d of STATION.defenders) { const e = this.unit('nk', d.x, d.z, d.yaw, { hold: true, crouch: true, accuracy: 0.8, range: 70, alertAlways: false, y: d.y, ...d.cfg }); e.pos.y = d.y; g.enemies.push(e); g.scene.add(e.root); }
+    for (const d of STATION.defenders) { const e = this.unit('nk', d.x, d.z, d.yaw, { hold: true, crouch: true, accuracy: d.y < heightAt(d.x, d.z) - 3 ? 0.7 : 0.8, range: 70, alertAlways: false, y: d.y, ...d.cfg });   /* twice as many under the ground as up to v67 */ e.pos.y = d.y; g.enemies.push(e); g.scene.add(e.root); }
     this.setupBlocks();
     for (let i = 0; i < 6; i++) { const x = -218 + (i % 3) * 12, z = -322 - Math.floor(i / 3) * 8; const e = this.unit('rok', x, z, Math.PI, { name: `국군 ${['김', '이', '박', '최', '정', '강'][i]} ${['병장', '상병', '하사', '일병', '상병', '병장'][i]}`, hold: true, alertAlways: true, noGrenade: true, accuracy: 0.25, damage: 4 }); e.hp = 60; g.allies.push(e); g.scene.add(e.root); }
     this.buddies = []; addBuddy(this, 'miller', -199, -326); addBuddy(this, 'kang', -190, -326); addBuddy(this, 'park', -183, -324);
@@ -229,7 +245,8 @@ export class Mission4 extends Mission3 {
     for (const l of STATION.loot) { if (l.kind) this.pickups.push(this.makePickup({ kind: l.kind, x: l.x, z: l.z, y: l.y })); else this.spawnDrop({ type: l.type, mag: WEAPONS[l.type].mag, reserve: l.type === 'rpg' ? 4 : WEAPONS[l.type].mag * 4, atY: l.y }, new THREE.Vector3(l.x, 0, l.z)); }
     this.pool = { nk: [], rok: [], us: [] }; this.capture = 0; this.t = 0; this.sleepT = 0; this.combatT = 0; this.cullT = 0; this.done = false; this.phase = 0;
     this.lastTxt = '';
-    this.makeCheckpoints();
+    this.makeCheckpoints(); this.rest = -1;
+    if (g.map === 4) { if (!this.cave) this.cave = new CaveIn(g); else this.cave.reset(); }
     if (g.map === 4) { if (!this.mortars) this.mortars = new Mortars(g); this.mortars.clear(); this.mortars.place('rok', [[-186, -324, Math.PI], [-206, -314, Math.PI], [-510, -2006, Math.PI]]); this.mortars.place('nk', [[-152, -560], [-128, -640], [-444, -2118], [-404, -2136]]); }
     if (g.chunks) g.chunks.dirty = true;
     if (g.map === 4 && !(g.mp && g.mp.isClient)) { this.waveGo = false; this.waveBan = 0; this.raid = null; this.raidT = rnd(30, 60); this.sayT = 0; this.holding = true; this.deep = 9; this.assaultSpawn(100, new THREE.Vector3(-195, 0, -300)); this.deep = 3; this.holding = false;
@@ -237,17 +254,17 @@ export class Mission4 extends Mission3 {
   }
   // one short order at a time instead of the whole plan
   // an enemy core right by the checkpoint you just reached comes first, so nobody has to walk a kilometre back for it at the end
-  dueCore() { if (!(this.cpIndex >= 0)) return null; const p = this.g.player.pos, r = this.cpRi[this.cpIndex]; return this.factories.find(f => f.team === 'enemy' && !f.core.dead && f.core.pos.distanceTo(p) < (f.ri >= r - 1 ? 260 : 75)) || null; }
+  dueCore() { const p = this.g.player.pos; if (!(this.cpIndex >= 0) || (this.g.map === 4 && underStation(p.x, p.y, p.z))) return null; const r = this.cpRi[this.cpIndex]; return this.factories.find(f => f.team === 'enemy' && !f.core.dead && f.core.pos.distanceTo(p) < (f.ri >= r - 1 ? 260 : 75)) || null; }
   rideNow() { return this.g.map !== 4 ? null : this.cpIndex === CP.cable ? ZIPS4[0] : this.cpIndex === CP.tower && !this.dueCore() && !this.blockDue() ? ZIPS4[1] : null; }
   objective4() {
     const c = this.cpObjs && this.cpObjs[this.cpIndex + 1], p = this.g.player.pos, core = this.factories.filter(f => f.team === 'enemy' && !f.core.dead).sort((a, b) => a.core.pos.distanceTo(p) - b.core.pos.distanceTo(p))[0];
     const zq = this.g.player.zip, B = !zq && this.blockDue(); if (B) { const s = (this.snip[B.id] || []).find(e => !e.dead), fl = this.blockAt(p) === B ? Math.max(0, Math.round((p.y - B.F0) / B.H - 0.35)) : -1; return { text: B.goal + (fl >= 0 ? ` (지금 ${fl >= B.n ? '옥상' : fl + 1 + '층'})` : ''), at: s ? s.pos.clone().setY(s.pos.y + 2.4) : new THREE.Vector3(B.x, B.F(B.n) + 3, B.z) }; }
     const due = this.dueCore(); if (due) return { text: `${due.name} 코어를 파괴하라`, at: due.core.center().add(new THREE.Vector3(0, 6, 0)) };
-    if (core && (core.core.pos.distanceTo(p) < 75 || !c)) return { text: `${core.name} 코어를 파괴하라`, at: core.core.center().add(new THREE.Vector3(0, 6, 0)) };
+    if (core && ((core.core.pos.distanceTo(p) < 75 && !(this.g.map === 4 && underStation(p.x, p.y, p.z))) || !c)) return { text: `${core.name} 코어를 파괴하라`, at: core.core.center().add(new THREE.Vector3(0, 6, 0)) };
     if (!c) return { text: '북한군 지휘소를 모두 파괴했다', at: null };
     const zp = this.g.player.zip; if (zp) return { text: zp.k ? '케이블카로 세종대로까지 — 아래 적을 쏴라!' : '케이블카로 남산타워까지 올라가는 중', at: null };
-    const ride = this.rideNow(); if (ride) { const [x, z] = ride.pts[0]; return { text: ride === ZIPS4[1] ? '케이블카를 타고 세종대로로 내려가라 (Z)' : '케이블카를 타고 남산타워로 올라가라 (Z)', at: V3(x, z).setY(heightAt(x, z) + 5) }; }
-    if (this.cpIndex === CP.station && underStation(p.x, p.y, p.z)) { const P = this.guide && this.guide.deep ? this.guide.pts : null; let q = null; if (P) for (const [x, z] of P) if (Math.hypot(x - p.x, z - p.z) > 9) { q = [x, z]; break; } return { text: '시청역 지하 요새를 뚫고 서울광장으로 나가라', at: q ? new THREE.Vector3(q[0], (underFloor(q[0], q[1]) ?? p.y) + 2, q[1]) : null }; }
+    const ride = this.rideNow(); if (ride === ZIPS4[1] && !this.motor) { const q = this.g.details.rope.up.panel; return { text: '승강장 2층의 빨간 제어반에서 케이블카를 켜라 (Z)', at: q.clone().setY(q.y + 2.2) }; } if (ride) { const [x, z, , top] = ride.pts[0]; return { text: ride === ZIPS4[1] ? '케이블카를 타고 세종대로로 내려가라 (Z)' : '케이블카를 타고 남산타워로 올라가라 (Z)', at: V3(x, z).setY(top - HANG + 2.9) }; }
+    if (this.cpIndex === CP.station && underStation(p.x, p.y, p.z)) { const P = this.guide && this.guide.pts; let q = null; if (P) for (const a of P) if (Math.hypot(a[0] - p.x, a[1] - p.z) > 9) { q = a; break; } const c = this.cave, d = c && c.down; return { text: d && c.inside(p) ? (c.ladder(this.g.player) ? '사다리를 타고 맨홀로 올라가라 (Z)' : '하수도를 기어서 빠져나가라') : d ? '무너진 출구 옆 벽의 구멍, 하수도로 들어가라' : '시청역 지하 요새를 뚫고 서울광장으로 나가라', at: q ? new THREE.Vector3(q[0], (q[2] ?? p.y) + 2, q[1]) : null }; }
     return { text: this.cpIndex === CP.station ? '시청역 지하 요새를 뚫고 서울광장으로 나가라' : `${ro(c.name.replace(/ *\(.*\)/, ''))} 진격하라`, at: V3(c.x, c.z).setY(heightAt(c.x, c.z) + 4) };
   }
   marker() { if (this.g.intro && this.g.intro.active) return null; return this.objective4().at; }
@@ -276,14 +293,18 @@ export class Mission4 extends Mission3 {
     this.status(this.factories.filter(f => f.team === 'enemy' && !f.core.dead).length, this.factories.filter(f => f.team === 'enemy').length, 0, 0);
   }
   respawn() { // multiplayer player: back to the latest checkpoint
-    this.g.player.climb = null; if (!(this.g.mp && this.g.mp.isClient)) return super.respawn();
+    this.g.player.climb = null; if (!(this.g.mp && this.g.mp.isClient)) { super.respawn(); this.restAt(); return; }
     const g = this.g, p = g.player; const c = this.cpObjs[Math.max(0, this.cpIndex)]; Object.assign(p, { hp: 100, alive: true, reloading: 0, vy: 0, airborne: false, zip: null });
     p.pos.set(c.x + (Math.random() - 0.5) * 6, 0, c.z + 4 + Math.random() * 4); p.pos.y = p.y = heightAt(p.pos.x, p.pos.z); p.vel.set(0, 0, 0); p.vm.play('Idle', { fade: 0 }); p.loadCur(); p.protectT = 4; p.switchT = 0.3;
-    g.hud.banner(`재투입: ${c.name}`, '무기는 그대로 · 4초간 보호'); if (g.chunks) { g.chunks.update(p.pos.x, p.pos.z, true); g.chunks.dirty = true; }
+    g.hud.banner(`재투입: ${c.name}`, '무기는 그대로 · 4초간 보호'); if (g.chunks) { g.chunks.update(p.pos.x, p.pos.z, true); g.chunks.dirty = true; } this.restAt();
   }
+  // inside the station you begin again at the foot of the deepest stairs you have reached, not out on the street
+  restAt() { const r = this.g.map === 4 && this.cpIndex === CP.station && STATION.rest[this.rest], g = this.g, p = g.player; if (!r) return; p.pos.set(r[0], 0, r[1]); p.y = p.pos.y = r[2]; p.yaw = r[3] === 0 ? 0 : r[3] === Math.PI ? Math.PI : r[3]; p.underground = true; if (!(g.mp && g.mp.isClient)) for (const e of g.enemies) { if (!e.dead && Math.abs(e.pos.y - p.y) < 4 && e.pos.distanceTo(p.pos) < 9) e.damage(999, e.pos, g); else this.updateSleep(e); } }
+  restTick(p) { if (this.cpIndex !== CP.station || !p.alive || !p.underground) return; STATION.rest.forEach((r, i) => { if (i > this.rest && Math.abs(r[2] - p.y) < 1.5 && Math.hypot(r[0] - p.pos.x, r[1] - p.pos.z) < 12) { this.rest = i; if (!this.g.mp) p.takeInsert(2); } }); }
   update(dt) {
     const mp = this.g.mp; if (this.g.intro && this.g.intro.active && this.guide) this.guide.mesh.count = 0; if (this.fun && this.g.map !== 5) { this.fun.update(dt); this.supplies(dt); }
-    if (mp && mp.isClient) { this.clientUpdate(dt); } else { super.update(dt); this.assaultUpdate(dt); this.blockTick(dt); for (const b of this.buddies || []) b.tick(dt, this.g); }
+    if (mp && mp.isClient) { this.clientUpdate(dt); } else { super.update(dt); this.assaultUpdate(dt); this.blockTick(dt); for (const b of this.buddies || []) b.tick(dt, this.g); if (this.cave && this.cpIndex === CP.station && !this.done) this.cave.watch(dt, mp && mp.isHost ? mp.focusPts() : this.g.player.alive ? [this.g.player.pos] : []); }
+    if (this.cave) { this.cave.step(dt); this.restTick(this.g.player); }
     if ((this.barT = (this.barT || 0) - dt) <= 0) { this.barT = 0.25; squadBar(this); }
     const g = this.g, p = g.player; if (this.done || (mp && mp.isHost) || (g.intro && g.intro.active)) { if (this.guide) this.guide.mesh.count = 0; return; }
     if (!this.guide) { this.guide = new RouteGuide(g.scene, this.ROUTE); g.hud.banner('경로 안내', '바닥의 노란 화살표를 따라가라'); }
@@ -292,12 +313,12 @@ export class Mission4 extends Mission3 {
     this.guide.update(dt, p.pos);
   }
   planGuide(pos) {
-    const G = this.guide; if (this.cpIndex === CP.station && Math.hypot(pos.x + 440, pos.z + 2235) < 130) { G.planUnder(pos); return; }
-    if (this.g.player.zip || this.g.player.climb) { G.pts = []; G.deep = false; return; }
-    { const B = this.blockDue(), I = this.blockAt(pos); if (I && I !== B) { this.planBlock(I, pos, false); return; } if (B) { const [x, z] = B.path[0]; if (I || (Math.hypot(pos.x - x, pos.z - z) < 4 && pos.z < B.z + B.d / 2 + 5)) this.planBlock(B, pos, true); else { if (Math.hypot(pos.x - x, pos.z - z) < 90) { G.pts = [[pos.x, pos.z], [x, z], [x, z - 3.5]]; G.deep = false; } else { G.plan(pos, this.nearestRi({ x, z })); G.pts.push([x, z]); } } return; } }
+    const G = this.guide; if (this.cpIndex === CP.station && Math.hypot(pos.x + 440, pos.z + 2235) < 130 && !this.g.player.climb) { const down = this.cave && this.cave.down, me = [pos.x, pos.z, pos.y]; G.deep = false; G.slim = !!this.cave && (this.cave.inside(pos) || this.cave.tight(pos)); if (down && underStation(pos.x, pos.y, pos.z)) { /* never through the wall: to the hole first */ const c = SEWER_PATH.findIndex(q => q[0] > -412 && q[1] < -2276); G.pts = [me, ...(G.slim ? this.along(SEWER_PATH.slice(c), pos)[0] : [...this.along(SEWER_PATH.slice(0, c), pos)[0], ...SEWER_PATH.slice(c)])]; return; } const P = down ? SEWER_PATH : UNDER_PATH; G.pts = underStation(pos.x, pos.y, pos.z) || Math.hypot(pos.x - P[0][0], pos.z - P[0][1]) < 14 ? [me, ...this.along(P, pos)[0]] : [me, ...P]; return; }
+    G.slim = false; if (this.g.player.zip || this.g.player.climb) { G.pts = []; G.deep = false; return; }
+    const B = this.blockDue(), I = this.blockAt(pos), ride = this.rideNow(), R = this.g.details.rope; if (B) { this.planTo(B, B.path, pos); return; } if (ride === ZIPS4[1]) { this.planTo(R.up, this.motor ? R.up.ride : R.up.start, pos); return; } if (I) { this.planBlock(I, pos, null); return; }
+    if (ride) { const [x, z] = R.low[0], d = Math.hypot(pos.x - x, pos.z - z); G.deep = false; if (inHall(HALLS4.low, pos.x, pos.z, 0.5) || d < 8) G.pts = [[pos.x, pos.z, pos.y], ...this.along(R.low, pos)[0]]; else if (d < 90) G.pts = [[pos.x, pos.z], [x, z], [R.low[1][0], R.low[1][1]]]; else { G.plan(pos, this.nearestRi({ x, z })); G.pts.push([x, z]); } return; }
     let tri = this.frontRi(); const due = this.dueCore(), last = this.cpIndex + 1 >= this.cpRi.length;
     const f = due || (last && this.factories.filter(f => f.team === 'enemy' && !f.core.dead).sort((a, b) => b.ri - a.ri)[0]) || null; if (f) tri = f.ri; else if (last) tri = 0;
-    const ride = this.rideNow(); if (ride) { const a = ride.pts[0]; if (Math.hypot(pos.x - a[0], pos.z - a[1]) < 130) { G.pts = [[pos.x, pos.z], [a[0], a[1]]]; G.deep = false; } else { G.plan(pos, this.nearestRi({ x: a[0], z: a[1] })); G.pts.push([a[0], a[1]]); } return; }
     G.plan(pos, tri); if (f) { if (this.nearestRi(pos) === f.ri) G.pts = [[pos.x, pos.z]]; G.pts.push([f.core.pos.x, f.core.pos.z]); }
   }
   onNewFactory() { if (this.g.chunks) this.g.chunks.dirty = true; }

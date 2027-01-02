@@ -5,6 +5,7 @@ import { groundAt } from './world.js';
 import { VSoup } from './station.js';
 import { sfx, stopVoice } from './audio.js';
 import { BLOCKS } from './tower4.js';
+import { HALLS4, hallAt } from './route4.js';
 
 export const PAGES = [
   ['인천 · 공항고속도로 톨게이트', 'They told the people, “Stay home. You are safe.” Then the enemy came. Only one in four got out. We followed the order. I wish we had not.', '사람들에게 “집에 계세요. 안전합니다”라고 했다. 그리고 적이 왔다. 네 명 중 한 명만 빠져나갔다. 우리는 명령을 따랐다. 따르지 말 걸 그랬다.'],
@@ -47,7 +48,7 @@ export class Notes {
   constructor(g) {
     this.g = g; this.list = []; this.boxes = []; const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp });
     for (let [n, x, z, fy, face] of SPOTS[g.map] || []) {
-      if (x === 'roof') { const b = BLOCKS.find(q => q.id === 'roof'); x = b.x + 2.2; z = b.z + b.d / 2 - 0.9; fy = b.F(b.n); face = null; }
+      if (x === 'roof') { const b = BLOCKS.find(q => q.id === 'roof'); [x, z] = hallAt(HALLS4.up, 2.6, 9.4); fy = b.F(b.n); face = null; }
       const y = fy === null ? groundAt(x, z, 1e4) : fy, S = new VSoup(); S.box(-0.42, 0.42, 0, 0.44, -0.3, 0.3, 0x5d4a33); S.box(-0.44, 0.44, 0.36, 0.44, -0.32, 0.32, 0x735c40); S.rbox(0.02, 0.465, 0, 0.36, 0.045, 0.46, 0, 0.35, 0, 0x4d2f22); S.rbox(0.03, 0.492, 0, 0.32, 0.014, 0.42, 0, 0.35, 0, 0xe8dcb4); S.rbox(-0.3, 0.5, 0.1, 0.05, 0.12, 0.05, 0, 0, 0, 0xe9e2cf);
       if (face !== null) { const c = Math.cos(face), s = Math.sin(face); for (let r = 0; r < 3; r++) for (let k = 0; k < 4 - (r % 2); k++) { const o = -0.96 + k * 0.64 + (r % 2) * 0.32; S.rbox(o * c + s * 0.95, 0.17 + r * 0.32, -o * s + c * 0.95, 0.62, 0.32, 0.42, 0, face, 0, [0xb5a077, 0xa89468, 0xbfa97f][(k + r) % 3]); } const ex = Math.abs(c) * 1.25 + Math.abs(s) * 0.22, ez = Math.abs(s) * 1.25 + Math.abs(c) * 0.22, bx = x + s * 0.95, bz = z + c * 0.95; this.boxes.push(new THREE.Box3(new THREE.Vector3(bx - ex, y - 0.5, bz - ez), new THREE.Vector3(bx + ex, y + 1, bz + ez))); }
       const m = S.mesh(mat), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: g.fx.glowTex, color: 0xffdf9a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })); glow.position.y = 0.62; glow.scale.setScalar(1.1); m.add(glow); m.position.set(x, y, z); g.scene.add(m); this.list.push({ n, x, y, z, m, glow });

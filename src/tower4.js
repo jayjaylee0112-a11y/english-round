@@ -1,4 +1,4 @@
-// Buildings you fight through floor by floor in Seoul: the cable car station on Namsan (two storeys) and the apartment house on Sejong-daero (five).
+// Buildings you fight through floor by floor in Seoul: the apartment house on Sejong-daero (five storeys); the cable car station on Namsan (ropeway.js) puts itself into the same list.
 // Local axes: x along the front, +z = the front with the door. The stairs run along the back wall and change sides on every floor, so each floor has to be crossed.
 import * as THREE from 'three';
 import { toonRamp } from './assets.js';

@@ -37,9 +37,10 @@ import { Storm } from './storm.js';
 import { Cries } from './cry.js';
 import { Inserts } from './ceramic.js';
 import { Notes, allNotes, lastPage } from './notes.js';
-import { underStation, STATION } from './station.js';
+import { underStation, stationView, STATION } from './station.js';
 import { propMat } from './world3.js';
 import { buildDetails, detailSkip } from './details.js';
+import { inWay } from './ropeway.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { collapsedRuins } from './world4.js';
 import { STRIP, SEOUL, blockedAt, busySpot, height4, groundMat as groundMat4, civSpots } from './world4.js';
@@ -109,7 +110,7 @@ class Game {
       try { setRuinKit(await new GLTFLoader().loadAsync((window.ASSET_URLS && window.ASSET_URLS['ruin_kit.glb']) || 'assets/ruin_kit.glb')); } catch (e) { console.warn('ruin kit', e); }
       this.colliders = []; this.sky = duskSky(this.scene); this.scene.fog = new THREE.Fog(0x4a5464, 12, 150); r.toneMappingExposure = 1.35;
       this.landmarkBoxes = []; const lmSkip = landmarkSkip();
-      const skip = b => lmSkip(b) || detailSkip(b) || inBlock(b.cx, b.cz, 7) || CLEAR4.some(([x, z, rr]) => Math.hypot(b.cx - x, b.cz - z) < rr);
+      const skip = b => lmSkip(b) || detailSkip(b) || inBlock(b.cx, b.cz, 7) || inWay(b) || CLEAR4.some(([x, z, rr]) => Math.hypot(b.cx - x, b.cz - z) < rr);
       buildStation(this.scene, this.landmarkBoxes);
       for (const B of buildBlocks(this.scene)) { const o = new THREE.Box3(); for (const q of B.boxes) o.union(q); o.parts = B.boxes; this.landmarkBoxes.push(o); }
       this.landmarks = buildLandmarks(this.scene, this.landmarkBoxes); this.details = buildDetails(this.scene, this.landmarkBoxes); this.colliders.push(...this.landmarkBoxes); this.deco = decorate4(this.scene, null, heightAt, (x, z, r) => blockedAt(x, z, r) || inBlock(x, z, 3 + (r || 0)), busySpot);
@@ -273,7 +274,7 @@ class Game {
     if (this.map !== 4 && this.map !== 6) return; const p = this.player, f = this.scene.fog, vf = this.player.vmScene.fog, sky = this.sky && this.sky.material.uniforms, deep = this.map === 4 && p.underground && !(this.mp && this.mp.isHost) && underStation(p.pos.x, p.pos.y, p.pos.z);
     if (deep) { if (this.nvg) this.setNvg(false); if (this.darkRound !== this.round && this.state === 'play') { this.darkRound = this.round; this.hud.banner('정전된 시청역', '손전등만 켜고 싸워라 · Blackout — torch only'); sfx.click(); } }
     const was = this.dark || 0, d = this.dark = Math.max(0, Math.min(1, was + (deep ? dt / 0.7 : -dt / 0.5))), s = this.stormK(); this.seeM = this.nvg ? 70 : 70 - 44 * s;
-    if (STATION.sos) STATION.sos.visible = deep || d > 0;
+    if (STATION.sos) STATION.sos.visible = deep || d > 0; if (this.map === 4) stationView(this.camera.position, f.far);
     if (d > 0) { const c = this.renderer.domElement; f.color.setRGB(3 + d, c.width / 2, c.height / 2, THREE.SRGBColorSpace); /* three.js turns it back into these numbers on the way to the shader */ vf.color.copy(f.color); }
     else if (!this.nvg) { f.color.copy(this.fogDay); if (s > 0) { const w = this.storm.col; f.color.r += (w[0] - f.color.r) * s; f.color.g += (w[1] - f.color.g) * s; f.color.b += (w[2] - f.color.b) * s; } if (was > 0) vf.color.setRGB(0, 0, 0); }
     if (sky && sky.haze) { if (this.nvg || d > 0) sky.haze.value.set(0, 0, 0, this.nvg ? 0 : d); else { const q = f.color.getRGB(this.hazeC || (this.hazeC = {}), THREE.SRGBColorSpace); sky.haze.value.set(q.r, q.g, q.b, Math.min(1, s * 1.05)); } }
@@ -289,7 +290,7 @@ class Game {
   panOf(q) { const p = this.player; const a = Math.atan2(-(q.x - p.pos.x), -(q.z - p.pos.z)) - p.yaw; return -Math.sin(a) * 0.8; }
   ambience(dt) {
     const p = this.player, quiet = this.state === 'menu' && this.menu3 && this.menu3.on, out = quiet || !(this.intro && this.intro.active && this.intro.stage === 'plane');
-    if (this.snow) this.snow.update(dt, quiet || out && !p.underground && !(this.map === 4 && this.mission.blockAt && (this.roofed = this.mission.blockAt(p.pos)) && p.y < this.roofed.F(this.roofed.n) - 0.5) && !(this.map === 6 && Math.abs(p.pos.x) < 121 && Math.abs(p.pos.z) < 27 && p.pos.y < 16), this.nvg, this.renderer.domElement.height, this.storm && !quiet ? this.stormK() : 0);
+    if (this.snow) this.snow.update(dt, quiet || out && !p.underground && !(this.map === 4 && this.mission.covered && this.mission.covered(p.pos)) && !(this.map === 6 && Math.abs(p.pos.x) < 121 && Math.abs(p.pos.z) < 27 && p.pos.y < 16), this.nvg, this.renderer.domElement.height, this.storm && !quiet ? this.stormK() : 0);
     if ((this.ambT2 = (this.ambT2 || 0) - dt) > 0) return; this.ambT2 = 0.25;
     if (this.civs) { const d = this.civs.update(p.pos, Math.min(110, this.scene.fog.far)); if (this.story) this.story.civNear = this.state === 'play' && p.alive ? d : 1e9; }
     // engines: yours, or the closest tank that is moving
@@ -411,7 +412,7 @@ class Game {
     else if (this.player) this.player.updateCamera(dt);
     this.shake = Math.max(0, this.shake - dt * 1.5);
     if (this.jet) this.jet.update(dt); if (this.strike) this.strike.update(dt); this.feats.update(dt); if (this.mission.mortars) this.mission.mortars.update(dt); if (this.heli) this.heli.update(dt); setRotor(this.rotorL || 0, this.rotorR || 1); this.rotorL = 0;
-    if (this.details && this.details.update) this.details.update(dt);
+    if (this.details && this.details.update) { this.details.update(dt); if (this.details.rope) this.details.rope.update(dt, this.player, this.mission.motor, this.camera.position, this.scene.fog.far); }
     { const loud = !!(this.player && this.player.inJet) || !!(this.intro && this.intro.active); if (this.wasLoud && !loud) { setWind(0); setJet(0); } this.wasLoud = loud; }  // never leave wind/engine sound running
     if (this.story && (this.state === 'play' || (this.state === 'end' && this.mission.won && (this.map === 4 || this.map === 6)))) this.story.update(dt);   // the last words are spoken over the result screen
     this.cries.update(dt); if (this.state === 'play') this.inserts.update(dt);   // charging crowds, armour plates on the ground

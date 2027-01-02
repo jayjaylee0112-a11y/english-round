@@ -119,12 +119,12 @@ export class Mission3 extends Mission2 {
   makeCheckpoints() {
     const g = this.g;
     if (this.cpObjs) for (const o of this.cpObjs) g.scene.remove(o.grp);
-    this.cpObjs = this.CPS.map(([x, z, name], i) => { // flare beacon: pole + light
+    this.cpObjs = this.CPS.map(([x, z, name, far], i) => { // flare beacon: pole + light
       const grp = new THREE.Group(); grp.position.copy(V3(x, z));
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5), toon(0x888888)); pole.position.y = 1.3; grp.add(pole);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0x777777 })); lamp.position.y = 2.7; grp.add(lamp);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: g.fx.glowTex, color: 0x777777, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 })); glow.scale.setScalar(3); glow.position.y = 2.7; grp.add(glow);
-      g.scene.add(grp); return { grp, lamp, glow, name, x, z };
+      g.scene.add(grp); return { grp, lamp, glow, name, x, z, far };
     });
     this.cpIndex = -1; this.baseQ = []; this.unlockCp(0, true);
   }
@@ -155,7 +155,7 @@ export class Mission3 extends Mission2 {
       for (const f of this.factories) f.core.root.visible = f.core.pos.distanceTo(p.pos) < 160;
       this.cpObjs.forEach((o, i) => { o.grp.visible = i === this.cpIndex + 1 || o.grp.position.distanceTo(p.pos) < 140; }); }
     // checkpoints
-    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive && !p.inJet && !p.aboard ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (this.locked && this.locked(i)) break; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < (this.cpR || 12))) { this.unlockCp(i); break; } } }
+    { const F = g.mp && g.mp.isHost ? g.mp.focusPts() : p.alive && !p.inJet && !p.aboard ? [p.pos] : []; for (let i = this.cpIndex + 1; i < this.cpObjs.length; i++) { const c = this.cpObjs[i]; if (this.locked && this.locked(i)) break; if (F.some(q => Math.hypot(q.x - c.x, q.z - c.z) < (c.far || this.cpR || 12) && !(q.y < heightAt(q.x, q.z) - 5))) { this.unlockCp(i); break; } } }
     this.buildBases(FP);
     for (const o of this.cpObjs) o.glow.scale.setScalar(3 + Math.sin(this.t * 4) * 0.4);
     // NK soldiers that reach the ROK factory sabotage its core
@@ -179,7 +179,7 @@ export class Mission3 extends Mission2 {
   }
   abstractCombat() { // sleeping soldiers that meet fight it out with dice
     const g = this.g; const nk = g.enemies.filter(e => !e.dead), rok = g.allies.filter(a => !a.dead);
-    for (const e of nk) { if (!e.sleep || e.held) continue; for (const a of rok) { if (!a.sleep && !e.sleep) continue; if (Math.abs(a.pos.x - e.pos.x) > 30 || Math.abs(a.pos.z - e.pos.z) > 30) continue;
+    for (const e of nk) { if (!e.sleep || e.held) continue; for (const a of rok) { if (!a.sleep && !e.sleep) continue; if (Math.abs(a.pos.x - e.pos.x) > 30 || Math.abs(a.pos.z - e.pos.z) > 30 || Math.abs(a.pos.y - e.pos.y) > 7) continue;   /* not through the floors of a station */
       if (Math.random() < 0.16) { (Math.random() < (this.rokLose ?? 0.55) ? a : e).damage(999, a.pos, g); } break; } }
   }
   onCoreDestroyed(core, byPlayer) {

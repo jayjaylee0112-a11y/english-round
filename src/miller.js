@@ -102,12 +102,13 @@ export function addBuddy(M, side, x, z, yaw = Math.PI) {
     if (e.air) { fly(dt); if (e.air) { e.sleep = false; e.root.visible = true; return; } }
     e.barkT -= dt; e.hurtT -= dt; if (e.reloadT > 0) { e.reloadT -= dt; e.fireCd = Math.max(e.fireCd, 0.25); }
     // rides, stairs, vehicles: when he has lost his man he catches up out of sight
-    const f = lead(), d = Math.hypot(f.pos.x - e.pos.x, f.pos.z - e.pos.z), up = Math.abs((f.y ?? f.pos.y) - e.pos.y); const off = (f.zip || f.aboard || f.inVehicle || f.inJet || !f.alive || e.aboard) ? false : d > 45 || (d > 5 && up > 4.5) || d > 24;
+    const f = lead(), d = Math.hypot(f.pos.x - e.pos.x, f.pos.z - e.pos.z), up = Math.abs((f.y ?? f.pos.y) - e.pos.y); const off = (f.zip || f.aboard || f.inVehicle || f.inJet || !f.alive || e.aboard) ? false : d > 45 || (up > 4.5 && (d > 5 || up > 12)) || d > 24;
     e.lostT = off ? e.lostT + dt : 0; if (e.lostT > (d > 45 ? 0.8 : 3.5)) { e.lostT = 1.5; rejoin(e, f, gm); }
   };
   g.allies.push(e); g.scene.add(e.root); (M.buddies = M.buddies || []).push(e); return e;
 }
 function rejoin(e, f, g) {
+  if (g.mission.cave && (g.mission.cave.inside(f.pos) || f.climb)) { e.lostT = 0; return false; }   /* no room for two in the sewer: they meet you above */
   const fy = f.y ?? f.pos.y, eye = new THREE.Vector3(f.pos.x, fy + 1.4, f.pos.z), yaw = f.yaw || 0;
   for (const [a, r] of [[0, 4], [0.7, 4], [-0.7, 4], [1.3, 3], [-1.3, 3], [0, 2.2], [2.4, 3], [-2.4, 3]]) { const x = f.pos.x + Math.sin(yaw + a) * r, z = f.pos.z + Math.cos(yaw + a) * r, y = groundAt(x, z, fy + 0.4); if (Math.abs(y - fy) > 2.2 || !g.los(eye, new THREE.Vector3(x, y + 1.2, z))) continue;
     e.pos.set(x, y, z); e.root.position.copy(e.pos); e.sleep = false; e.root.visible = true; if (!e.root.parent) g.scene.add(e.root); if (e.cover) e.cover.taken = null; e.cover = null; e.cfg.goal = null; e.setState('cover', g); e.lostT = 0; return true; }

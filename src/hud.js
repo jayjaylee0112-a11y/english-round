@@ -131,7 +131,7 @@ export class HUD {
     if (!nd && p.nearMortar) return g.mission.mortars.text(p.nearMortar);
     if (!nd && p.nearRide) return `<kbd>Z</kbd> ${p.nearRide.text}`;
     if (p.nearUse) return `<kbd>Z</kbd> ${p.nearUse.text}`;
-    if (!nd && p.nearZip && p.nearZip.no) return '승강장 옥상의 저격수를 먼저 잡아라';
+    if (!nd && p.nearZip && p.nearZip.no) return p.nearZip.no;
     if (!nd && p.nearZip) return `<kbd>Z</kbd> ${p.nearZip.name} 타기 → ${p.nearZip.to}`;
     if (p.nearJet && (p.nearJet.isHeli || !nd)) return p.nearJet.isHeli ? '<kbd>Z</kbd> 헬기 직접 조종하기' : '<kbd>Z</kbd> KF-16 전투기 탑승';
     if (nd) { const have = p.inv.some(w => w && w.type === nd.type); return `<kbd>Z</kbd> ${WEAPONS[nd.type].name} ${have ? '탄약 챙기기' : '줍기'} <small>(${nd.mag} | ${nd.reserve})</small>${have || p.inv.some(w => !w) ? '' : ' — <b>인벤토리 가득</b>'}`; }

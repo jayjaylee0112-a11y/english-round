@@ -1,7 +1,7 @@
 // First-person player: movement, collision, weapon (M4 viewmodel using the soldier's own arms), aim assist.
-import { zipAt, zipLen } from './details.js';
+import { zipAt, zipLen } from './ropeway.js';
 import { wet } from './world6.js';
-import { ZIPS4 } from './route4.js';
+import { ZIPS4, HANG } from './route4.js';
 import { mgBurst, CLEARANCE } from './vehicles.js';
 import * as THREE from 'three';
 import { Soldier, pruneBones } from './enemy.js';
@@ -232,11 +232,11 @@ export class Player {
   zipMove(dt, inp) {
     if (this.zip.a) { this.crouch = false; this.crouchK *= 0.8; this.proneK = 0; this.sprint = false; this.ads = inp.ads && !this.reloading; this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12); this.game.mission.zipRide(this, dt); return; }
     const z = this.zip, g = this.game; this.crouch = false; this.crouchK *= 0.8; this.proneK = 0; this.sprint = false; this.ads = inp.ads && !this.reloading; this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
-    z.lift = Math.min(1, z.lift + dt * 1.4); if (z.lift >= 1) { const Z = ZIPS4[z.k], L = zipLen(z.k), left = (1 - z.t) * L; z.v = left < 60 ? Math.max(4 + left * 0.28, z.v - dt * 14) : Math.min(Z.max, z.v + dt * 7); z.t += z.v * dt / L; }
-    const c = zipAt(z.k, Math.min(1, z.t)), k = z.lift * z.lift * (3 - 2 * z.lift); c.y -= 3.0; this.pos.set(z.x0 + (c.x - z.x0) * k, 0, z.z0 + (c.z - z.z0) * k); if (z.t > 0) this.pos.set(c.x, 0, c.z); this.y = z.y0 + (c.y - z.y0) * k; this.pos.y = this.y;
-    { const L = zipLen(z.k), A = zipAt(z.k, z.t - 14 / L), B = zipAt(z.k, z.t + 14 / L), h = Math.atan2(-(B.x - A.x), -(B.z - A.z)); if (z.h !== undefined) this.yaw += Math.atan2(Math.sin(h - z.h), Math.cos(h - z.h)); z.h = h; if (g.details && g.details.carry) { c.y += 3.0; if (z.t > 0) g.details.carry(z.k, c, h + Math.PI); } }   // the view turns with the line, the mouse still aims freely
+    z.lift = Math.min(1, z.lift + dt * 1.4); if (z.lift >= 1) { const Z = ZIPS4[z.k], L = zipLen(z.k), left = (1 - z.t) * L; z.v = left < 60 ? Math.min(z.v, Math.max(1.6 + left * 0.36, z.v - dt * 14)) : Math.min(Z.max, z.v + dt * (z.t * L < 9 ? 2.6 : 7)); z.t += z.v * dt / L; }
+    const c = zipAt(z.k, Math.min(1, z.t)), k = z.lift * z.lift * (3 - 2 * z.lift); c.y -= HANG; this.pos.set(z.x0 + (c.x - z.x0) * k, 0, z.z0 + (c.z - z.z0) * k); if (z.t > 0) this.pos.set(c.x, 0, c.z); this.y = z.y0 + (c.y - z.y0) * k; this.pos.y = this.y;
+    { const L = zipLen(z.k), A = zipAt(z.k, z.t - 14 / L), B = zipAt(z.k, z.t + 14 / L), h = Math.atan2(-(B.x - A.x), -(B.z - A.z)); if (z.h !== undefined) this.yaw += Math.atan2(Math.sin(h - z.h), Math.cos(h - z.h)); z.h = h; if (z.t > 0) g.details.rope.set(z.k, Math.min(1, z.t), z.v); }   // the view turns with the line, the mouse still aims freely
     this.vel.set(0, 0, 0); this.vy = 0; this.airborne = false; this.underground = false; this.speed2d = 0; setWind(0.16 + z.v / 160, 0.6);
-    if (z.t >= 1) { this.zip = null; setWind(0); if (g.details && g.details.carry) setTimeout(() => { if (!this.zip) g.details.carry(-1); }, 9000); this.y = this.pos.y = groundAt(this.pos.x, this.pos.z, this.y); this.protectT = Math.max(this.protectT || 0, 2.5); if (z.k) sfx.tankStart(); g.hud.banner(z.k ? '세종대로 도착' : 'N서울타워 도착', z.k ? '앞의 아파트 옥상에 저격수가 있다 · Clear it floor by floor' : '승강장 옥상에 저격수가 있다 · Clear the station roof'); sfx.objective(); }
+    if (z.t >= 1) { this.zip = null; setWind(0); g.details.rope.set(z.k, 1, 0); this.y = this.pos.y = groundAt(this.pos.x, this.pos.z, this.y); this.protectT = Math.max(this.protectT || 0, 2.5); if (z.k) sfx.tankStart(); g.hud.banner(z.k ? '세종대로 도착' : 'N서울타워 도착', z.k ? '역을 나가면 아파트 옥상에 저격수가 있다 · Clear it floor by floor' : '승강장 옥상에 저격수가 있다 · Clear the station roof'); sfx.objective(); }
   }
   update(dt, inp) {
     const game = this.game;
@@ -260,11 +260,11 @@ export class Player {
     this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + this.recoil * dt * 0));
     // --- move ---
     if (this.aboard) this.rideMove(dt, inp); else if (this.climb) this.game.mission.climbMove(this, dt, inp); else if (this.zip) this.zipMove(dt, inp); else {
-    const over = this.tankOver(); this.crouch = inp.crouch || (over === 2 && this.proneK > 0.5); const prone = this.crouch && over > 0;
+    const pipe = !!(game.mission.tight && game.mission.tight(this)), over = pipe ? 2 : this.tankOver(); this.crouch = inp.crouch || pipe || (over === 2 && this.proneK > 0.5); const prone = this.crouch && over > 0;
     this.proneK += ((prone ? 1 : 0) - this.proneK) * Math.min(1, dt * 9); this.crouchK += ((this.crouch ? 1 : 0) - this.crouchK) * Math.min(1, dt * 10);
     this.ads = inp.ads && !this.reloading && !(this.weapon === 'rpg' && this.rpgReload); this.adsK += ((this.ads ? 1 : 0) - this.adsK) * Math.min(1, dt * 12);
     this.sprint = inp.sprint && inp.mz > 0 && !this.ads && !this.crouch && !(this.fitT > 0);
-    const sp = prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6, bst = (this.boost || 1) * this.pace * (this.fitT > 0 ? 0.8 : 1);
+    const sp = pipe ? 2.15 : prone ? 1.6 : this.crouch ? 2.3 : this.sprint ? 7.2 : this.ads ? 3 : 4.6, bst = (this.boost || 1) * this.pace * (this.fitT > 0 ? 0.8 : 1);
     const fwd = V().set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), right = this.rightVec();
     const wish = V().addScaledVector(fwd, inp.mz).addScaledVector(right, inp.mx); if (wish.lengthSq() > 1) wish.normalize();
     const floor0 = groundAt(this.pos.x, this.pos.z, this.y); const ground = this.y <= floor0 + 0.06;
@@ -298,7 +298,7 @@ export class Player {
     if (inp.scopeT && this.weapon === 'ak') { this.akScope = !this.akScope; this.wdef = this.akScope ? WEAPONS.akS : WEAPONS.ak; this.game.hud.banner(this.akScope ? 'AK-Ø 저격 모드' : 'AK-Ø 돌격 모드', this.akScope ? '조준경 장착 · 한 발 한 발 강하게 (B: 돌격 모드)' : '빠른 연사 (B: 저격 모드)'); }
     this.nearDrop = this.game.mission.nearestDrop(this.pos);
     if (this.nearDrop && this.alive) { const d = this.nearDrop, k = this.inv.findIndex(w => w && w.type === d.type); if (k >= 0 && (k === this.cur ? this.reserve : this.inv[k].reserve) < WEAPONS[d.type].maxRes) { game.mission.takeDrop(d); this.nearDrop = null; } }   /* the same gun as yours: its ammunition, no key needed */
-    this.nearTank = null; this.nearJet = null; this.nearZip = null; this.nearRide = game.map === 6 && !game.mp ? game.mission.nearRide(this) : null; if (game.map === 4 && !this.zip && !this.nearDrop) { const k = ZIPS4.findIndex(z => Math.hypot(this.pos.x - z.pts[0][0], this.pos.z - z.pts[0][1]) < 6); if (k >= 0) this.nearZip = { k, no: k === 1 && game.mission.locked(4), name: ZIPS4[k].name, to: ZIPS4[k].to }; }
+    this.nearTank = null; this.nearJet = null; this.nearZip = null; this.nearRide = game.map === 6 && !game.mp ? game.mission.nearRide(this) : null; if (game.map === 4 && !this.zip && !this.nearDrop) { const k = ZIPS4.findIndex((z, i) => Math.hypot(this.pos.x - z.pts[0][0], this.pos.z - z.pts[0][1]) < 3.6 && Math.abs(z.pts[0][3] - HANG - this.y) < 1.4 && game.details.rope.state[i] === 0); if (k >= 0) this.nearZip = { k, no: k !== 1 ? '' : game.mission.locked(4) ? '승강장 옥상의 저격수를 먼저 잡아라' : game.mission.motor ? '' : '제어반에서 케이블카를 먼저 켜라', name: ZIPS4[k].name, to: ZIPS4[k].to }; }
     if (!this.nearRide && game.heli && game.heli.canBoard(this)) this.nearJet = game.heli; else if (!this.nearDrop && !game.mp && game.jet && game.jet.canBoard(this)) this.nearJet = game.jet;   // multiplayer v1: vehicles are driven by the host's AI crews
     if (!this.nearDrop && (!game.mp || game.mission.br)) for (const v of game.vehicles || []) if (v.drivable && v.team === 'ally' && v.active && !v.dead && v.center().distanceTo(this.pos) < 5.2 && !(game.mission.br && game.mission.busy(v))) { this.nearTank = v; break; }
     this.nearUse = game.mission.useNear ? game.mission.useNear(this, inp) : null; if (inp.interact && this.nearUse) { this.nearUse.act(); return; }
@@ -306,8 +306,8 @@ export class Player {
     if (inp.interact && this.nearMortar) MT.use(this.nearMortar, this);
     else if (inp.interact && this.nearDrop) this.game.mission.takeDrop(this.nearDrop);
     else if (inp.interact && this.nearRide) { game.mission.board(this, this.nearRide.kind); return; }
-    else if (inp.interact && this.nearZip && this.nearZip.no) game.hud.toast('승강장 옥상의 저격수를 먼저 잡아야 한다');
-    else if (inp.interact && this.nearZip) { const k = this.nearZip.k, [A, B] = ZIPS4[k].pts; this.zip = { k, t: 0, v: 6, lift: 0, y0: this.y, x0: this.pos.x, z0: this.pos.z }; this.yaw = Math.atan2(-(B[0] - A[0]), -(B[1] - A[1])); this.pitch = k ? -0.12 : 0.1; sfx.pickup(); game.hud.banner(ZIPS4[k].name + '!', '타면서도 쏠 수 있다 · You can shoot while riding'); }
+    else if (inp.interact && this.nearZip && this.nearZip.no) game.hud.toast(this.nearZip.no);
+    else if (inp.interact && this.nearZip) { const k = this.nearZip.k, [A, B] = ZIPS4[k].pts; this.zip = { k, t: 0, v: 1.2, lift: 0, y0: this.y, x0: this.pos.x, z0: this.pos.z }; this.yaw = Math.atan2(-(B[0] - A[0]), -(B[1] - A[1])); this.pitch = k ? -0.12 : 0.1; sfx.pickup(); game.hud.banner(ZIPS4[k].name + '!', '타면서도 쏠 수 있다 · You can shoot while riding'); }
     else if (inp.interact && this.nearJet) { this.enterJet(this.nearJet); return; }
     else if (inp.interact && this.nearTank) { this.enterVehicle(this.nearTank); return; }
     this.switchT = Math.max(0, (this.switchT || 0) - dt);

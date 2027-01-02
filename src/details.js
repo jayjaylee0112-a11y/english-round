@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { toonRamp } from './assets.js';
 import { height4 } from './world4.js';
-import { ROUTE4, ZIPS4 } from './route4.js';
+import { ROUTE4 } from './route4.js';
+import { buildRopeway, farLine } from './ropeway.js';
 import { SHOP, SignSoup, stall } from './shops.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -45,11 +46,6 @@ function hanokHall(S, cx, gy, cz, w, d, colH, ry, opts = {}) { // stone base, re
   if (opts.twoTier) { S.box(cx, fy + colH + 2.4, cz, w * 0.7, 2.0, d * 0.62, 0x9a5a3e, ry); S.box(cx, fy + colH + 4.3, cz, w * 0.72, 0.7, d * 0.64, 0x2f7d63, ry); hanokRoof(S, cx, fy + colH + 5.0, cz, w * 0.7 + 4, d * 0.62 + 4, 3.0, 0x3a3c40, ry); }
 }
 
-// the cables: t 0 (start) … 1 (landing), measured along the line
-let ZP = null;
-function zipPts() { if (!ZP) ZP = ZIPS4.map(z => { const P = z.pts.map(([x, y, h]) => new THREE.Vector3(x, height4(x, y) + h, y)), S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + P[i].distanceTo(P[i - 1])); return { P, S, len: S[S.length - 1] }; }); return ZP; }
-export const zipLen = k => zipPts()[k].len;
-export function zipAt(k, t, out = new THREE.Vector3()) { const { P, S, len } = zipPts()[k], s = Math.max(0, Math.min(1, t)) * len; let i = 1; while (i < P.length - 1 && S[i] < s) i++; return out.lerpVectors(P[i - 1], P[i], (s - S[i - 1]) / (S[i] - S[i - 1])); }
 export function buildDetails(scene, colliders) {
   const S = new VS(), L = new VS(); const col = (x0, y0, z0, x1, y1, z1) => colliders.push(new THREE.Box3(V(x0, y0, z0), V(x1, y1, z1)));
   const out = { update: null, far: [] };
@@ -109,41 +105,16 @@ export function buildDetails(scene, colliders) {
     const cm = new THREE.Mesh(new THREE.CircleGeometry(2.3, 24), new THREE.MeshBasicMaterial({ map: clock })); cm.position.set(x, y + 14.5, z + 14.15); scene.add(cm);
     col(x - 35, y, z - 12, x + 35, y + 14, z + 12); col(x - 9, y, z + 12, x + 9, y + 18, z + 16.5); }
 
-  // ---------- Namsan cable car ----------
-  { const A = V(55, 0, -1690), B = V(300, 0, -1360); A.y = height4(A.x, A.z); B.y = height4(B.x, B.z);
-    for (const [p, w] of [[A, 0], [B, 1]]) { S.box(p.x, p.y - 0.5, p.z, 14, 9, 12, w ? 0x9ea3a8 : 0xd8d2c4); S.box(p.x, p.y + 8.5, p.z, 16, 0.8, 14, 0x6a6e74); S.box(p.x, p.y + 9.3, p.z, 6, 3, 6, 0x6a6e74); }
-    const ta = A.clone().setY(A.y + 11), tb = B.clone().setY(B.y + 11); const dir = tb.clone().sub(ta); const len = dir.length(), ry = Math.atan2(dir.x, dir.z);
-    for (const off of [-1.6, 1.6]) { const ox = Math.cos(ry) * off, oz = -Math.sin(ry) * off; const g = new THREE.CylinderGeometry(0.06, 0.06, len, 4); const m = new THREE.Matrix4().compose(ta.clone().add(tb).multiplyScalar(0.5).add(V(ox, 0, oz)), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir.clone().normalize()), V(1, 1, 1)); S.geo(g, m, 0x222222); }
-    for (const t of [0.33, 0.66]) { const p = ta.clone().lerp(tb, t); S.box(p.x, height4(p.x, p.z) - 0.5, p.z, 1.2, p.y - height4(p.x, p.z) + 2.2, 1.2, 0x7d8288); S.box(p.x, p.y + 1.2, p.z, 1, 0.6, 5, 0x7d8288, ry + Math.PI / 2); }
-    const cabins = []; const cabG = new THREE.Group(); const cabMat = new THREE.MeshToonMaterial({ color: 0xd2492e, gradientMap: toonRamp }), winMat = new THREE.MeshToonMaterial({ color: 0x24313d, gradientMap: toonRamp });
-    for (let k = 0; k < 2; k++) { const c = new THREE.Group(); const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 3.6), cabMat); body.position.y = -3.2; c.add(body); const win = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.9, 3.66), winMat); win.position.y = -2.9; c.add(win);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.2, 0.15), winMat); arm.position.y = -1.0; c.add(arm); c.rotation.y = ry; cabG.add(c); cabins.push({ c, t: k * 0.5, side: k ? 1.6 : -1.6 }); }
-    scene.add(cabG);
-    out.update = dt => { for (const k of cabins) { k.t = (k.t + dt * 0.012) % 2; const u = k.t < 1 ? k.t : 2 - k.t; const p = ta.clone().lerp(tb, u); p.y -= Math.sin(u * Math.PI) * 6; k.c.position.set(p.x + Math.cos(ry) * k.side, p.y, p.z - Math.sin(ry) * k.side); } };
-  }
-
-  // ---------- the two rides: cable cars up Namsan and down to Sejong-daero ----------
-  out.rides = zipPts().map(({ P }, k) => { const C = new VS(), red = k ? 0x1d5fa8 : 0xd2492e, dk = 0x24313d; /* floor, waist-high sides, posts, roof, arm: the windows are open, so you can shoot out */
-    C.box(0, -3.1, 0, 2.9, 0.1, 4, 0x6a6e74); for (const s of [-1, 1]) { C.box(s * 1.42, -3.1, 0, 0.07, 0.95, 4, red); C.box(0, -3.1, s * 1.97, 2.9, 0.95, 0.07, red); C.box(s * 1.42, -2.16, 0, 0.1, 0.06, 4, 0xe9e4d8); C.box(0, -2.16, s * 1.97, 2.9, 0.06, 0.1, 0xe9e4d8); for (const q of [-1, 1]) C.box(s * 1.4, -2.15, q * 1.95, 0.11, 1.35, 0.11, dk); }
-    C.box(0, -0.82, 0, 3.05, 0.16, 4.15, 0xe9e4d8); C.box(0, -0.66, 0, 2.2, 0.1, 3, red); C.box(0, -0.58, 0, 0.16, 0.62, 0.5, dk); C.box(0, 0, 0, 0.2, 0.14, 1.5, dk);
-    const m = C.mesh(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp })); m.rotation.y = Math.atan2(P[1].x - P[0].x, P[1].z - P[0].z); m.position.copy(P[0]); m.name = 'car' + k; m.userData.home = { p: P[0].clone(), ry: m.rotation.y }; scene.add(m); return m; });
-  // the car you ride; otherwise it waits at its station
-  out.carry = (k, at, ry) => out.rides.forEach((m, i) => { const h = m.userData.home; if (i === k) { m.position.copy(at); m.rotation.y = ry; } else if (m.position.x !== h.p.x) { m.position.copy(h.p); m.rotation.y = h.ry; } });
-  zipPts().forEach(({ P }, k) => {
-    for (let i = 1; i < P.length; i++) { const d = P[i].clone().sub(P[i - 1]), len = d.length(); S.geo(new THREE.CylinderGeometry(0.03, 0.03, len, 4), new THREE.Matrix4().compose(P[i].clone().add(P[i - 1]).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize()), V(1, 1, 1)), 0x1c1c1e); }
-    P.forEach((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], ry = Math.atan2(b.x - a.x, b.z - a.z), gy = height4(p.x, p.z), h = p.y - gy, w = 2 + h * 0.03, t = 0.38 + h * 0.008;   // a portal frame at every support
-      for (const o of [-w, w]) { const x = p.x + Math.cos(ry) * o, z = p.z - Math.sin(ry) * o; S.box(x, gy - 1.5, z, t, h + 2.3, t, 0xc4281e); if (h > 20) colliders.push(new THREE.Box3(V(x - t, gy - 1, z - t), V(x + t, gy + h, z + t))); }
-      S.box(p.x, p.y + 0.35, p.z, w * 2 + 1, 0.45, 0.45, 0xe9e4d8, ry); if (h > 20) for (let y = 9; y < h - 4; y += 11) S.box(p.x, gy + y, p.z, w * 2, 0.22, 0.22, 0x8f959c, ry); });
-    const a = P[0], ry = Math.atan2(P[1].x - a.x, P[1].z - a.z), ga = height4(a.x, a.z); S.box(a.x, ga, a.z, 6, 0.25, 5, 0x7a5534, ry);
-    const t = tex(1024, 256, k ? '#1d5fa8' : '#c4281e', (c, w) => { c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = FONT(76); c.fillText(k ? '도심 케이블카  CABLE CAR' : '남산 케이블카  CABLE CAR', w / 2, 92); c.font = FONT(46, 700); c.fillText(k ? '→ 세종대로 Sejong-daero · Z 키로 탑승' : '↑ N서울타워 Seoul Tower · Z 키로 탑승', w / 2, 190); });
-    for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshBasicMaterial({ map: t })); m.position.set(a.x - Math.sin(ry) * 0.3 * s, ga + 4.95, a.z - Math.cos(ry) * 0.3 * s); m.rotation.y = ry + (s > 0 ? Math.PI : 0); m.userData.outlineParameters = { visible: false }; scene.add(m); } });
+  // ---------- cable cars: the two rides with their stations, and a small line in the distance ----------
+  out.rope = buildRopeway(scene, colliders);
+  { const A = V(55, 0, -1690), B = V(300, 0, -1430); A.y = height4(A.x, A.z) + 11; B.y = height4(B.x, B.z) + 11; out.update = farLine(scene, A, B); }
 
   // ---------- N Seoul Tower plaza: love-lock fence and souvenir stalls ----------
   { let sd = 77; const Rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); const LK = [0xd23a2a, 0xffc83a, 0x2f6fc0, 0x3a9a55, 0xe85a9a, 0xe9e4d8, 0xd98a1a]; const cx = 549, cz = -1292;
     for (let k = 0; k < 22; k++) { if (k > 7 && k < 11) continue; const a = k / 22 * Math.PI * 2, r = 27, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r, y = height4(x, z), ry = -a + Math.PI / 2; S.box(x, y, z, 0.1, 1.5, 0.1, 0x5d6168, ry); S.box(x, y + 1.35, z, 7.4, 0.08, 0.08, 0x5d6168, ry); S.box(x, y + 0.5, z, 7.4, 0.06, 0.06, 0x5d6168, ry);
       for (let q = 0; q < 34; q++) { const o = (Rn() - 0.5) * 7, h = 0.45 + Rn() * 0.85; S.box(x + Math.cos(ry) * o, y + h, z - Math.sin(ry) * o, 0.16, 0.2, 0.14, LK[(Rn() * 7) | 0], ry); } }
     if (SHOP.ready) { const G = new SignSoup(), Q = { quad: (a, b, c, d, colr, n) => { const e = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)); n && e.dot(n) < 0 ? S.quad(d, c, b, a, colr) : S.quad(a, b, c, d, colr); } }; const rect = (x, z, hw, hd, ux, uz, y0, y1) => new THREE.Box3(V(x - 1.6, y0, z - 1.6), V(x + 1.6, y1, z + 1.6));
-      for (const [x, z, a] of [[524, -1284, 0.3], [530, -1276, 0.8], [522, -1297, 0]]) stall(Q, G, x, height4(x, z), z, -Math.sin(a), Math.cos(a), Rn, colliders, rect); const m = G.mesh(); if (m) scene.add(m); } }
+      for (const [x, z, a] of [[528, -1285, 0.3], [533, -1276, 0.8], [526, -1299, 0]]) stall(Q, G, x, height4(x, z), z, -Math.sin(a), Math.cos(a), Rn, colliders, rect); const m = G.mesh(); if (m) scene.add(m); } }
 
   // ---------- blue direction gantries over the route ----------
   const gantries = [[[-190, -560], ['↑ 숭례문 Sungnyemun', '← 이태원 Itaewon', '서울역 Seoul Sta. →']], [[60, -820], ['↑ 남산 Namsan', 'N서울타워 N Seoul Tower']], [[-520, -1730], ['↑ 숭례문 Sungnyemun', '남대문시장 Namdaemun Mkt →']], [[-480, -2040], ['↑ 시청 City Hall', '← 서대문 Seodaemun', '명동 Myeong-dong →']]];

@@ -13,7 +13,9 @@ export function initAudio() {
     prepareShots();
   } catch (e) { ctx = null; }
 }
-export function setVolume(v) { audio.volume = v; if (master) master.gain.value = v; }
+export function setVolume(v) { audio.volume = v; if (master) { master.gain.cancelScheduledValues(0); master.gain.value = v; } }
+// deafened by a blast: everything is quiet at once and comes back slowly
+export function deafen(k, sec) { if (!ctx || !master) return; const t = ctx.currentTime, g = master.gain; g.cancelScheduledValues(t); g.setValueAtTime(audio.volume, t + 0.35); g.linearRampToValueAtTime(audio.volume * k, t + 0.6); g.setValueAtTime(audio.volume * k, t + sec * 0.55); g.linearRampToValueAtTime(audio.volume, t + sec); }
 
 function noise(t0, dur, freq, q, gain, type = 'lowpass', pan = 0, c = ctx, out = master) {
   const src = c.createBufferSource(); src.buffer = noiseBuf;
@@ -129,6 +131,12 @@ export const sfx = {
   pickup() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.08, 2500, 3, 0.3, 'bandpass'); noise(t + 0.1, 0.08, 3500, 3, 0.3, 'bandpass'); },
   mortar(dist = 10) { if (!ok()) return; const t = ctx.currentTime, k = Math.max(0.06, 1 - dist / 130); thump(t, 150, 52, 0.22, 0.55 * k); noise(t, 0.16, 620, 0.5, 0.28 * k); },   // the hollow thud of a tube
   boom(dist = 10) { if (!ok()) return; const t = ctx.currentTime; const k = Math.max(0.15, 1 - dist / 80); noise(t, 1.3, 500, 0.4, 0.9 * k); thump(t, 70, 25, 0.9, 0.9 * k); },
+  rumble(sec = 3, k = 1) { if (!ok()) return; const t = ctx.currentTime; for (let i = 0; i < sec * 2.4; i++) { const q = k * Math.exp(-i / sec / 1.6); noise(t + i * 0.4, 1.1, 150 + Math.random() * 110, 0.6, 1.1 * q); if (i % 2 === 0) thump(t + i * 0.4, 52, 24, 0.7, 0.55 * q); noise(t + i * 0.4 + Math.random() * 0.3, 0.09, 900 + Math.random() * 900, 1, 0.16 * q); } },   // a roof coming down
+  stone(dist = 8) { if (!ok() || !budget()) return; const t = ctx.currentTime, k = Math.max(0.1, 1 - dist / 30); noise(t, 0.12, 700, 0.8, 0.34 * k); thump(t, 130, 60, 0.1, 0.3 * k); },
+  drip(pan = 0) { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.035, 2600 + Math.random() * 1500, 9, 0.16, 'bandpass', pan); noise(t + 0.05, 0.05, 1500, 7, 0.06, 'bandpass', pan); },
+  crawl() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.26, 520, 0.7, 0.2); noise(t + 0.08, 0.22, 1700, 1.2, 0.07, 'bandpass'); },   // cloth and shallow water
+  rung() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.05, 2300, 7, 0.24, 'bandpass'); thump(t, 320, 210, 0.07, 0.14); },
+  lid() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.75, 640, 3, 0.4, 'bandpass'); noise(t + 0.78, 0.18, 1900, 5, 0.42, 'bandpass'); thump(t + 0.78, 190, 90, 0.2, 0.42); },   // an iron lid pushed aside
   whiz(pan) { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.12, 4000, 6, 0.12, 'bandpass', pan); },
   pin() { if (!ok()) return; const t = ctx.currentTime; noise(t, 0.05, 6000, 4, 0.2, 'bandpass'); },
 };
